@@ -1,0 +1,164 @@
+{
+  "Banana": {
+    "foodCode": 1704,
+    "note": "PRE-FILLED, confirm: Banana, raw. (banana, raw (1 medium))",
+    "wholeMeasure": "1 medium"
+  },
+  "Basil": {
+    "foodCode": 212,
+    "note": "PRE-FILLED, confirm: Basil, fresh. (basil, fresh; cup = chopped)"
+  },
+  "Bell Pepper": {
+    "foodCode": 2413,
+    "note": "sweet pepper, raw",
+    "wholeMeasure": "1/2 medium"
+  },
+  "Black Beans (canned)": {
+    "foodCode": 3254,
+    "note": "black turtle beans, canned, solid",
+    "measureHint": "100ml"
+  },
+  "Blueberries": {
+    "foodCode": 1705,
+    "note": "PRE-FILLED, confirm: Blueberry, raw. (blueberries, raw)"
+  },
+  "Bread": {
+    "foodCode": 3702,
+    "note": "one slice, e.g. white or whole wheat",
+    "wholeMeasure": "1 slice"
+  },
+  "Broccoli": {
+    "foodCode": 2374,
+    "note": "broccoli, raw; cup = chopped",
+    "measureHint": "125ml chopped"
+  },
+  "Butter": {
+    "foodCode": 118,
+    "note": "PRE-FILLED, confirm: Butter, regular. (salted or unsalted - pick one)",
+    "measureHint": "15ml"
+  },
+  "Carrot": {
+    "foodCode": 2380,
+    "note": "carrot, raw (1 medium)",
+    "wholeMeasure": "1 medium"
+  },
+  "Cheddar Cheese": {
+    "foodCode": 119,
+    "note": "PRE-FILLED, confirm: Cheese, cheddar. (cheddar; cup = shredded)",
+    "measureHint": "100ml shredded"
+  },
+  "Chicken Breast": {
+    "foodCode": 841,
+    "note": "PRE-FILLED, confirm: Chicken, broiler, breast, skinless, boneless, meat, raw. (chicken breast, RAW, meat only (skinless))"
+  },
+  "Chickpeas (canned)": {
+    "foodCode": 7060,
+    "note": "chickpeas, canned, drained",
+    "measureHint": "250ml"
+  },
+  "Cucumber": {
+    "foodCode": 2363,
+    "note": "cucumber, raw, with peel (1 medium)",
+    "wholeMeasure": "1 cucumber (21cm long)"
+  },
+  "Egg": {
+    "foodCode": 125,
+    "note": "PRE-FILLED, confirm: Egg, chicken, whole, fresh or frozen, raw. (whole egg, raw (1 large egg))",
+    "wholeMeasure": "1 large egg"
+  },
+  "Flour Tortilla": {
+    "foodCode": 4049,
+    "note": "one tortilla, flour",
+    "wholeMeasure": "1 tortilla (17.8-20cm dia)"
+  },
+  "Garlic": {
+    "foodCode": 2394,
+    "note": "garlic, raw (1 clove)",
+    "wholeMeasure": "1 clove"
+  },
+  "Greek Yogurt": {
+    "foodCode": 7469,
+    "note": "plain Greek yogurt, 2% or similar",
+    "measureHint": "175ml"
+  },
+  "Ground Beef": {
+    "foodCode": 2690,
+    "note": "ground beef, RAW, medium, keep this fat percentage"
+  },
+  "Honey": {
+    "foodCode": 4294,
+    "note": "honey",
+    "measureHint": "15ml"
+  },
+  "Lemon": {
+    "foodCode": 1587,
+    "note": "PRE-FILLED, confirm: Lemon, raw, without peel. (lemon, raw (half lemon = juice, use one whole lemon weight))",
+    "wholeMeasure": "1 medium fruit"
+  },
+  "Milk": {
+    "foodCode": 61,
+    "note": "PRE-FILLED, confirm: Milk, fluid, partly skimmed, 2% M.F.. (choose the milk fat % your team assumes, e.g. 2%)"
+  },
+  "Olive Oil": {
+    "foodCode": 422,
+    "note": "PRE-FILLED, confirm: Vegetable oil, olive. (olive oil)",
+    "measureHint": "100ml"
+  },
+  "Onion": {
+    "foodCode": 2401,
+    "note": "onion, raw (1 large)",
+    "wholeMeasure": "1 large"
+  },
+  "Pasta (dry)": {
+    "foodCode": 4515,
+    "note": "dry pasta, RAW (not cooked)"
+  },
+  "Potato": {
+    "foodCode": 2505,
+    "note": "potato, raw, flesh and skin (1 medium)",
+    "wholeMeasure": "1 medium (5.7cm to 8.3cm dia)"
+  },
+  "Rice (uncooked)": {
+    "foodCode": 4471,
+    "note": "white rice, long-grain, RAW (not cooked)",
+    "measureHint": "250ml"
+  },
+  "Rolled Oats": {
+    "foodCode": 1437,
+    "note": "oats, dry; CNF has only a 30g serving measure, so gramsPerMl is manually estimated for cup conversion",
+    "gramsPerMl": 0.12
+  },
+  "Salmon Fillet": {
+    "foodCode": 3182,
+    "note": "salmon, RAW (Atlantic farmed)"
+  },
+  "Salt": {
+    "foodCode": 214,
+    "note": "PRE-FILLED, confirm: Salt, table. (table salt)",
+    "measureHint": "5ml"
+  },
+  "Soy Sauce": {
+    "foodCode": 3403,
+    "note": "soy sauce",
+    "measureHint": "15ml"
+  },
+  "Spinach": {
+    "foodCode": 2213,
+    "note": "PRE-FILLED, confirm: Spinach, raw. (spinach, raw; cup = loosely packed)"
+  },
+  "Tomato": {
+    "foodCode": 2460,
+    "note": "tomato, raw (1 medium)",
+    "wholeMeasure": "1 medium whole"
+  },
+  "Tomato Sauce": {
+    "foodCode": 2465,
+    "note": "tomato sauce, canned",
+    "measureHint": "125ml"
+  },
+  "Vegetable Oil": {
+    "foodCode": 419,
+    "note": "PRE-FILLED, confirm: Vegetable oil, soybean. (vegetable oil)",
+    "measureHint": "15ml"
+  }
+}
