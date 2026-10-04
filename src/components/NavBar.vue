@@ -1,0 +1,29 @@
+<script setup lang="ts">
+defineProps<{ selectedCount: number }>()
+</script>
+
+<template>
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="/" class="nav-logo">
+        <img src="/images/logo.png" alt="" class="nav-logo-image" />
+        <span>PlanBite</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main">
+        <a href="/" class="active">Discover</a>
+        <a href="/plan">Plan meals</a>
+        <a href="/suggest">Suggest a recipe</a>
+      </nav>
+
+      <div class="nav-right">
+        <span class="nav-note">No sign-up required</span>
+        <button class="primary-button nav-selected-button" type="button">
+          Selected · {{ selectedCount }}
+        </button>
+      </div>
+    </div>
+  </header>
+</template>
+
+<style scoped src="../assets/styles/components/nav-bar.css"></style>

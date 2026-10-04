@@ -1,0 +1,13 @@
+.primary-button {
+  background: var(--color-primary);
+  color: var(--color-text);
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 10px 20px;
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.primary-button:hover {
+  background: #00c443;
+}
