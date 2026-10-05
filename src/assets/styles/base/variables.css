@@ -1,0 +1,21 @@
+:root {
+  /* colors */
+  --color-primary: #00d84a;
+  --color-primary-dark: #00a63a;
+  --color-primary-soft: #dcfbe6;
+  --color-bg: #f5f4ef;
+  --color-surface: #ffffff;
+  --color-text: #14231b;
+  --color-muted: #6b7570;
+  --color-border: #e3e3dd;
+
+  /* rounded corners */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* font and page width */
+  --font-main: 'Nunito', system-ui, sans-serif;
+  --page-width: 1180px;
+}
