@@ -9,14 +9,46 @@ import MatchFilter, {
   type Equipment,
 } from '@/components/MatchFilter.vue'
 import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
+import type { Filters } from '@/components/MatchFilter.vue'
 
 const recipes = ref<Recipe[]>([])
+const allRecipes = ref<Recipe[]>([])
+const recipeFiltersById = ref<Record<number, Filters>>({})
 const ingredientsCategories = ref<Ingredients[]>([])
 const mealtimes = ref<Mealtime[]>([])
 const equipmentOptions = ref<Equipment[]>([])
+const activeFilters = ref<Filters>({
+  ingredients: [],
+  mealtime: null,
+  equipment: [],
+})
+
+const filteredRecipes = computed(() =>
+  allRecipes.value.filter((recipe) => {
+    const recipeFilterData = recipeFiltersById.value[recipe.id]
+    if (!recipeFilterData) return false
+
+    const hasMealTimeMatch =
+      !activeFilters.value.mealtime || recipeFilterData.mealtime === activeFilters.value.mealtime
+    if (!hasMealTimeMatch) return false
+
+    const hasIngredientsMatch = activeFilters.value.ingredients.every((ingredientName) =>
+      recipeFilterData.ingredients.includes(ingredientName),
+    )
+    if (!hasIngredientsMatch) return false
+
+    const hasEquipmentMatch = activeFilters.value.equipment.every((equipmentName) =>
+      recipeFilterData.equipment.includes(equipmentName),
+    )
+
+    return hasEquipmentMatch
+  }),
+)
 
 // The big photo at the top uses the first recipe that has a picture
-const heroImage = computed(() => recipes.value.find((recipe) => recipe.image)?.image ?? null)
+const heroImage = computed(
+  () => filteredRecipes.value.find((recipe) => recipe.image)?.image ?? null,
+)
 
 // Load the recipes from Supabase when the page opens
 onMounted(async () => {
@@ -30,13 +62,16 @@ onMounted(async () => {
     return
   }
 
-  recipes.value = data.map((row) => ({
+  allRecipes.value = data.map((row) => ({
     id: row.id,
     title: row.name,
     image: row.image_url,
     minutes: row.prep_minutes,
     kcal: row.calories,
   }))
+  recipes.value = allRecipes.value
+
+  await loadRecipeFilters()
 
   loadIngredientsCategories()
   loadMealtime()
@@ -96,9 +131,34 @@ async function loadEquipment() {
   }))
 }
 
+async function loadRecipeFilters() {
+  const { data, error } = await supabase
+    .from('recipes')
+    .select(
+      'id, meal_times(name), recipe_ingredients(ingredients(name)), recipe_equipment(equipment(name))',
+    )
+
+  if (error) {
+    console.error('Could not load recipe filters:', error.message)
+    return
+  }
+
+  recipeFiltersById.value = Object.fromEntries(
+    data.map((row) => [
+      row.id,
+      {
+        mealtime: readRelatedName(row.meal_times),
+        ingredients: readNestedNames(row.recipe_ingredients, 'ingredients'),
+        equipment: readNestedNames(row.recipe_equipment, 'equipment'),
+      },
+    ]),
+  )
+}
+
 // Function called when the user finds matches in the MatchFilter component
-function findMatches(filters: unknown) {
-  console.log('filters:', filters)
+function findMatches(filters: Filters) {
+  activeFilters.value = filters
+  recipes.value = filteredRecipes.value
 }
 
 // Function to read the category name from the ingredient_categories field, handling both array and object formats
@@ -117,6 +177,30 @@ function readCategoryName(category: unknown): string {
 // Helper function to safely cast a value to an object or return null
 function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+}
+
+function readRelatedName(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    const firstValue = asObject(value[0])
+    return typeof firstValue?.name === 'string' ? firstValue.name : null
+  }
+
+  const objectValue = asObject(value)
+  return typeof objectValue?.name === 'string' ? objectValue.name : null
+}
+
+function readNestedNames(value: unknown, relationName: string): string[] {
+  if (!Array.isArray(value)) return []
+
+  return value
+    .map((item) => {
+      const itemObject = asObject(item)
+      if (!itemObject) return null
+
+      const relationObject = asObject(itemObject[relationName])
+      return typeof relationObject?.name === 'string' ? relationObject.name : null
+    })
+    .filter((name): name is string => Boolean(name))
 }
 </script>
 

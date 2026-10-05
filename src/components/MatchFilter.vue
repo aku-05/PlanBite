@@ -18,7 +18,7 @@ export interface Equipment {
   name: string
 }
 
-type Filters = {
+export type Filters = {
   ingredients: string[]
   mealtime: string | null
   equipment: string[]
@@ -52,6 +52,7 @@ const showAllEquipment = ref(false)
 const pickedCategory = ref<string | null>(null)
 const showAllCategories = ref(false)
 
+// Compute the list of ingredient names that match the current search text, selected category, and picked status
 const filteredIngredientNames = computed(() => {
   const text = ingredientSearch.value.toLowerCase()
   const matching = allIngredients.value
@@ -78,6 +79,7 @@ const shownCategories = computed(() =>
   showAllCategories.value ? categories.value : categories.value.slice(0, 5),
 )
 
+// Determine which equipment to show based on search, picked status, and whether to show all
 const shownEquipment = computed(() =>
   showAllEquipment.value ? equipmentOptions.value : equipmentOptions.value.slice(0, 5),
 )
@@ -105,13 +107,21 @@ function toggleCategory(name: string) {
   pickedCategory.value = pickedCategory.value === name ? null : name
 }
 
+// Clear all picked ingredients, mealtime, equipment, and category
 function clearAll() {
   pickedIngredients.value = []
   pickedMealtime.value = null
   pickedEquipment.value = []
   pickedCategory.value = null
+
+  emit('findMatches', {
+    ingredients: [],
+    mealtime: null,
+    equipment: [],
+  })
 }
 
+// Emit the findMatches event with the currently picked ingredients, mealtime, and equipment to the parent component
 function findMatches() {
   emit('findMatches', {
     ingredients: pickedIngredients.value,
