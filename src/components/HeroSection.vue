@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
-defineProps<{ image?: string | null }>()
-const searchText = ref('')
-const popularSearches = ['15-minute', 'High protein', 'One-pan']
+const props = defineProps<{ image?: string | null; modelValue?: string }>()
+const emit = defineEmits<{ (e: 'update:modelValue', value: string): void; (e: 'search'): void }>()
+
+const searchText = ref(props.modelValue ?? '')
+
+// keep the parent in sync as the user types
+watch(searchText, (value) => emit('update:modelValue', value))
+// keep the box in sync if the parent changes the value
+watch(() => props.modelValue, (value) => {
+  if (value !== undefined && value !== searchText.value) searchText.value = value
+})
 
 function searchRecipes() {
-  // Later this will call Supabase
-  console.log('search:', searchText.value)
+  emit('update:modelValue', searchText.value)
+  emit('search')
 }
 </script>
 
@@ -22,26 +30,9 @@ function searchRecipes() {
       </p>
 
       <form class="search-box" role="search" @submit.prevent="searchRecipes">
-        <input
-          v-model="searchText"
-          type="search"
-          placeholder="Search by recipe, cuisine, or craving"
-        />
+        <input v-model="searchText" type="search" placeholder="Search by recipe or ingredient" />
         <button class="primary-button" type="submit">Search recipes</button>
       </form>
-
-      <div class="popular">
-        <span>Popular:</span>
-        <button
-          v-for="item in popularSearches"
-          :key="item"
-          type="button"
-          class="popular-chip"
-          @click="searchText = item"
-        >
-          {{ item }}
-        </button>
-      </div>
     </div>
 
     <div class="hero-image" :style="image ? { backgroundImage: 'url(' + image + ')' } : undefined">
