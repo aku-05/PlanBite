@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import FilterChip from './FilterChip.vue'
 
 export interface Ingredients {
@@ -114,21 +114,25 @@ function clearAll() {
   pickedEquipment.value = []
   pickedCategory.value = null
 
-  emit('findMatches', {
-    ingredients: [],
-    mealtime: null,
-    equipment: [],
-  })
+  emitCurrentFilters()
 }
 
 // Emit the findMatches event with the currently picked ingredients, mealtime, and equipment to the parent component
-function findMatches() {
+function emitCurrentFilters() {
   emit('findMatches', {
     ingredients: pickedIngredients.value,
     mealtime: pickedMealtime.value,
     equipment: pickedEquipment.value,
   })
 }
+
+function findMatches() {
+  emitCurrentFilters()
+}
+
+watch([pickedIngredients, pickedMealtime, pickedEquipment], () => {
+  emitCurrentFilters()
+}, { deep: true })
 </script>
 
 <template>
