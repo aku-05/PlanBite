@@ -5,7 +5,6 @@ const props = defineProps<{ image?: string | null; modelValue?: string }>()
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void; (e: 'search'): void }>()
 
 const searchText = ref(props.modelValue ?? '')
-const popularSearches = ['15-minute', 'High protein', 'One-pan']
 
 // keep the parent in sync as the user types
 watch(searchText, (value) => emit('update:modelValue', value))
@@ -17,11 +16,6 @@ watch(() => props.modelValue, (value) => {
 function searchRecipes() {
   emit('update:modelValue', searchText.value)
   emit('search')
-}
-
-function pickPopular(item: string) {
-  searchText.value = item
-  searchRecipes()
 }
 </script>
 
@@ -39,14 +33,6 @@ function pickPopular(item: string) {
         <input v-model="searchText" type="search" placeholder="Search by recipe or ingredient" />
         <button class="primary-button" type="submit">Search recipes</button>
       </form>
-
-      <div class="popular">
-        <span>Popular:</span>
-        <button v-for="item in popularSearches" :key="item" type="button" class="popular-chip"
-          @click="pickPopular(item)">
-          {{ item }}
-        </button>
-      </div>
     </div>
 
     <div class="hero-image" :style="image ? { backgroundImage: 'url(' + image + ')' } : undefined">
