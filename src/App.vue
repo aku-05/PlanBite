@@ -22,6 +22,11 @@ const activeFilters = ref<Filters>({
   mealtime: null,
   equipment: [],
 })
+const searchQuery = ref('')
+
+function scrollToResults() {
+  document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' })
+}
 
 const filteredRecipes = computed(() =>
   allRecipes.value.filter((recipe) => {
@@ -49,6 +54,19 @@ const filteredRecipes = computed(() =>
 const heroImage = computed(
   () => filteredRecipes.value.find((recipe) => recipe.image)?.image ?? null,
 )
+
+// Recipes shown on screen: the filtered list, narrowed by the search box
+const visibleRecipes = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return recipes.value
+  return recipes.value.filter((recipe) => {
+    const ingredientNames = recipeFiltersById.value[recipe.id]?.ingredients ?? []
+    return (
+      recipe.title.toLowerCase().includes(q) ||
+      ingredientNames.some((name) => name.toLowerCase().includes(q))
+    )
+  })
+})
 
 // Load the recipes from Supabase when the page opens
 onMounted(async () => {
@@ -206,20 +224,19 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 
 <template>
   <NavBar :selected-count="3" />
-  <HeroSection :image="heroImage" />
+  <HeroSection :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
 
   <div class="main-layout">
-    <MatchFilter
-      :ingredients="ingredientsCategories"
-      :mealtimes="mealtimes"
-      :equipment="equipmentOptions"
-      @find-matches="findMatches"
-    />
+    <MatchFilter :ingredients="ingredientsCategories" :mealtimes="mealtimes" :equipment="equipmentOptions"
+      @find-matches="findMatches" />
     <section>
-      <h2 class="recipes-title">Start with something delicious</h2>
+      <h2 id="results" class="recipes-title">Start with something delicious</h2>
       <p class="recipes-subtitle">Seasonal ideas while you build your ingredient match.</p>
+
+      <p v-if="!visibleRecipes.length" class="recipes-subtitle">No recipes match your search.</p>
+
       <div class="recipe-grid">
-        <RecipeCard v-for="recipe in recipes" :key="recipe.id" :recipe="recipe" />
+        <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe" />
       </div>
     </section>
   </div>
