@@ -44,51 +44,53 @@ const equipmentOptions = computed(() => props.equipment?.map((equipment) => equi
 
 // What the user has picked
 const ingredientSearch = ref('')
-const showAllIngredients = ref(false)
 const pickedIngredients = ref<string[]>([])
 const pickedMealtime = ref<string | null>(null)
 const pickedEquipment = ref<string[]>([])
 const showAllEquipment = ref(false)
-const pickedCategory = ref<string | null>(null)
 const showAllCategories = ref(false)
 
-// Compute the list of ingredient names that match the current search text, selected category, and picked status
-const filteredIngredientNames = computed(() => {
-  const text = ingredientSearch.value.toLowerCase()
-  const matching = allIngredients.value
-    .filter((ingredient) => !pickedCategory.value || ingredient.category === pickedCategory.value)
-    .map((ingredient) => ingredient.name)
-    .filter((name) => name.toLowerCase().includes(text))
+// Which category panels are open, and which show their full list
+const openCategories = ref<string[]>([])
+const fullCategories = ref<string[]>([])
 
-  const pickedFirst = [...matching].sort(
-    (a, b) =>
-      Number(pickedIngredients.value.includes(b)) - Number(pickedIngredients.value.includes(a)),
-  )
-
-  return pickedFirst
-})
-
-// function to determine which ingredients to show based on search, category, and picked status
-const shownIngredients = computed(() =>
-  showAllIngredients.value
-    ? filteredIngredientNames.value
-    : filteredIngredientNames.value.slice(0, 5),
+// Group ingredient names under their category
+const ingredientsByCategory = computed(() =>
+  categories.value.map((name) => ({
+    name,
+    items: allIngredients.value.filter((i) => i.category === name).map((i) => i.name),
+  })),
 )
 
 const shownCategories = computed(() =>
-  showAllCategories.value ? categories.value : categories.value.slice(0, 5),
+  showAllCategories.value ? ingredientsByCategory.value : ingredientsByCategory.value.slice(0, 5),
 )
+const hiddenCountCategories = computed(() => Math.max(ingredientsByCategory.value.length - 5, 0))
+
+// Items shown in a category: first 5, or all after "Show all"
+function visibleItems(category: { name: string; items: string[] }) {
+  return fullCategories.value.includes(category.name) ? category.items : category.items.slice(0, 5)
+}
+
+// Search results: ingredients matching the text that aren't picked yet
+const suggestions = computed(() => {
+  const text = ingredientSearch.value.trim().toLowerCase()
+  if (!text) return []
+  return allIngredients.value
+    .map((i) => i.name)
+    .filter((name) => name.toLowerCase().includes(text) && !pickedIngredients.value.includes(name))
+    .slice(0, 8)
+})
+
+function addFromSearch(name: string) {
+  pickedIngredients.value.push(name)
+  ingredientSearch.value = ''
+}
 
 // Determine which equipment to show based on search, picked status, and whether to show all
 const shownEquipment = computed(() =>
   showAllEquipment.value ? equipmentOptions.value : equipmentOptions.value.slice(0, 5),
 )
-
-// Number of hidden items, only show first 5 by default
-const hiddenCountIngredients = computed(() => Math.max(filteredIngredientNames.value.length - 5, 0))
-const hiddenCountCategories = computed(() => Math.max(categories.value.length - 5, 0))
-const hiddenCountEquipment = computed(() => Math.max(equipmentOptions.value.length - 5, 0))
-const canToggleEquipment = computed(() => equipmentOptions.value.length > 5)
 
 // Toggle an item in a list: add it if it's not there, remove it if it is
 function toggleItem(list: string[], item: string) {
@@ -102,17 +104,11 @@ function toggleMealtime(name: string) {
   pickedMealtime.value = pickedMealtime.value === name ? null : name
 }
 
-// Toggle the picked category between the selected one and null
-function toggleCategory(name: string) {
-  pickedCategory.value = pickedCategory.value === name ? null : name
-}
-
 // Clear all picked ingredients, mealtime, equipment, and category
 function clearAll() {
   pickedIngredients.value = []
   pickedMealtime.value = null
   pickedEquipment.value = []
-  pickedCategory.value = null
 
   emitCurrentFilters()
 }
@@ -144,80 +140,73 @@ watch([pickedIngredients, pickedMealtime, pickedEquipment], () => {
 
     <section class="filter-group">
       <h3>Ingredients you have</h3>
-      <input
-        v-model="ingredientSearch"
-        class="ingredient-input"
-        type="text"
-        placeholder="Add an ingredient"
-      />
-      <div class="chip-list">
-        <FilterChip
-          v-for="name in shownIngredients"
-          :key="name"
-          :label="name"
-          :active="pickedIngredients.includes(name)"
-          @toggle="toggleItem(pickedIngredients, name)"
-        />
+
+      <input v-model="ingredientSearch" class="ingredient-input" type="text" placeholder="+ Add an ingredient" />
+
+      <!-- matches appear while typing -->
+      <ul v-if="suggestions.length" class="suggestions">
+        <li v-for="name in suggestions" :key="name">
+          <button type="button" @click="addFromSearch(name)">{{ name }}</button>
+        </li>
+      </ul>
+      <p v-else-if="ingredientSearch.trim()" class="no-results">No ingredients found.</p>
+
+      <!-- selected ingredients, below the search -->
+      <div v-if="pickedIngredients.length" class="chip-list">
+        <FilterChip v-for="name in pickedIngredients" :key="name" :label="name" active
+          @toggle="toggleItem(pickedIngredients, name)" />
       </div>
-      <button
-        type="button"
-        class="show-more-button"
-        @click="showAllIngredients = !showAllIngredients"
-      >
-        {{ showAllIngredients ? 'Show fewer' : `Show ${hiddenCountIngredients} more ingredients` }}
-      </button>
     </section>
 
     <section class="filter-group">
-      <h3>Browse categories</h3>
-      <div class="chip-list">
-        <FilterChip
-          v-for="name in shownCategories"
-          :key="name"
-          :label="name"
-          :active="pickedCategory === name"
-          @toggle="toggleCategory(name)"
-        />
-      </div>
-      <button
-        type="button"
-        class="show-more-button"
-        @click="showAllCategories = !showAllCategories"
-      >
-        {{ showAllCategories ? 'Show fewer' : `Show ${hiddenCountCategories} more categories` }}
+      <h3>Add by category</h3>
+
+      <details v-for="category in shownCategories" :key="category.name" class="category"
+        :open="openCategories.includes(category.name)" @toggle="
+          ($event.target as HTMLDetailsElement).open
+            ? !openCategories.includes(category.name) && openCategories.push(category.name)
+            : (openCategories = openCategories.filter((n) => n !== category.name))
+          ">
+        <summary>{{ category.name }}</summary>
+
+        <label v-for="name in visibleItems(category)" :key="name" class="ingredient-row">
+          <input type="checkbox" :checked="pickedIngredients.includes(name)"
+            @change="toggleItem(pickedIngredients, name)" />
+          <span>{{ name }}</span>
+          <span v-if="pickedIngredients.includes(name)" class="added">Added</span>
+        </label>
+
+        <button v-if="category.items.length > 5" type="button" class="show-more-button" @click="
+          fullCategories.includes(category.name)
+            ? (fullCategories = fullCategories.filter((n) => n !== category.name))
+            : fullCategories.push(category.name)
+          ">
+          {{ fullCategories.includes(category.name) ? 'Show fewer' : `Show all ${category.name.toLowerCase()}` }}
+        </button>
+      </details>
+
+      <button v-if="hiddenCountCategories > 0" type="button" class="show-more-button"
+        @click="showAllCategories = !showAllCategories">
+        {{ showAllCategories ? 'Show fewer categories' : `Show ${hiddenCountCategories} more categories` }}
       </button>
     </section>
 
     <section class="filter-group">
       <h3>Mealtime</h3>
       <div class="chip-list">
-        <FilterChip
-          v-for="name in mealtimes"
-          :key="name"
-          :label="name"
-          :active="pickedMealtime === name"
-          @toggle="toggleMealtime(name)"
-        />
+        <FilterChip v-for="name in mealtimes" :key="name" :label="name" :active="pickedMealtime === name"
+          @toggle="toggleMealtime(name)" />
       </div>
     </section>
 
     <section class="filter-group">
       <h3>Equipment available</h3>
       <div class="chip-list">
-        <FilterChip
-          v-for="name in shownEquipment"
-          :key="name"
-          :label="name"
-          :active="pickedEquipment.includes(name)"
-          @toggle="toggleItem(pickedEquipment, name)"
-        />
+        <FilterChip v-for="name in shownEquipment" :key="name" :label="name" :active="pickedEquipment.includes(name)"
+          @toggle="toggleItem(pickedEquipment, name)" />
       </div>
-      <button
-        v-if="canToggleEquipment"
-        type="button"
-        class="show-more-button"
-        @click="showAllEquipment = !showAllEquipment"
-      >
+      <button v-if="canToggleEquipment" type="button" class="show-more-button"
+        @click="showAllEquipment = !showAllEquipment">
         {{ showAllEquipment ? 'Show fewer' : `Show ${hiddenCountEquipment} more equipment` }}
       </button>
     </section>
