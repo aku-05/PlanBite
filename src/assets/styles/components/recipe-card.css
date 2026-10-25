@@ -18,3 +18,44 @@
   font-size: 11px;
   color: var(--color-muted);
 }
+
+.recipe-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.recipe-link:hover .recipe-title {
+  color: var(--color-primary-dark);
+}
+
+.recipe-card {
+  position: relative;
+}
+
+.select-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+}
+
+.select-mark.on {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}

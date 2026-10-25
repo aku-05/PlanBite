@@ -1,17 +1,18 @@
 <script setup lang="ts">
 defineProps<{ selectedCount: number }>()
+defineEmits<{ home: [] }>()
 </script>
 
 <template>
   <header class="nav">
     <div class="nav-inner">
-      <a href="/" class="nav-logo">
+      <a href="/" class="nav-logo" @click.prevent="$emit('home')">
         <img src="/images/logo.png" alt="" class="nav-logo-image" />
         <span>PlanBite</span>
       </a>
 
       <nav class="nav-links" aria-label="Main">
-        <a href="/" class="active">Discover</a>
+        <a href="/" class="active" @click.prevent="$emit('home')">Discover</a>
         <a href="/plan">Plan meals</a>
         <a href="/suggest">Suggest a recipe</a>
       </nav>

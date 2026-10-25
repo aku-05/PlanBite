@@ -10,6 +10,7 @@ import MatchFilter, {
 } from '@/components/MatchFilter.vue'
 import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
 import type { Filters } from '@/components/MatchFilter.vue'
+import RecipeDetail from '@/components/RecipeDetail.vue'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -23,6 +24,29 @@ const activeFilters = ref<Filters>({
   equipment: [],
 })
 const searchQuery = ref('')
+
+const viewedId = ref<number | null>(null) // recipe being viewed (null = home page)
+const selectedIds = ref<number[]>([]) // recipes chosen with the + buttons
+
+const viewedRecipe = computed(
+  () => allRecipes.value.find((recipe) => recipe.id === viewedId.value) ?? null,
+)
+
+function viewRecipe(id: number) {
+  viewedId.value = id
+  window.scrollTo(0, 0)
+}
+
+function goHome() {
+  viewedId.value = null
+  window.scrollTo(0, 0)
+}
+
+function toggleSelect(id: number) {
+  const index = selectedIds.value.indexOf(id)
+  if (index === -1) selectedIds.value.push(id)
+  else selectedIds.value.splice(index, 1)
+}
 
 function scrollToResults() {
   document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' })
@@ -223,20 +247,47 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 </script>
 
 <template>
-  <NavBar :selected-count="3" />
-  <HeroSection :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
+  <NavBar :selected-count="selectedIds.length" @home="goHome" />
+
+  <HeroSection
+    v-show="!viewedRecipe"
+    :image="heroImage"
+    v-model="searchQuery"
+    @search="scrollToResults"
+  />
 
   <div class="main-layout">
-    <MatchFilter :ingredients="ingredientsCategories" :mealtimes="mealtimes" :equipment="equipmentOptions"
-      @find-matches="findMatches" />
-    <section>
+    <MatchFilter
+      v-show="!viewedRecipe"
+      :ingredients="ingredientsCategories"
+      :mealtimes="mealtimes"
+      :equipment="equipmentOptions"
+      @find-matches="findMatches"
+    />
+
+    <RecipeDetail
+      v-if="viewedRecipe"
+      :recipe="viewedRecipe"
+      :selected-ids="selectedIds"
+      @toggle-select="toggleSelect"
+      @back="goHome"
+    />
+
+    <section v-show="!viewedRecipe">
       <h2 id="results" class="recipes-title">Start with something delicious</h2>
       <p class="recipes-subtitle">Seasonal ideas while you build your ingredient match.</p>
 
       <p v-if="!visibleRecipes.length" class="recipes-subtitle">No recipes match your search.</p>
 
       <div class="recipe-grid">
-        <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe" />
+        <RecipeCard
+          v-for="recipe in visibleRecipes"
+          :key="recipe.id"
+          :recipe="recipe"
+          :selected="selectedIds.includes(recipe.id)"
+          @open="viewRecipe"
+          @toggle-select="toggleSelect"
+        />
       </div>
     </section>
   </div>
