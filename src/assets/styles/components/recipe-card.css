@@ -59,3 +59,24 @@
   background: var(--color-primary);
   border-color: var(--color-primary);
 }
+
+/* selected recipe stands out */
+.recipe-card.selected .recipe-image {
+  box-shadow: 0 0 0 3px var(--color-primary);
+}
+
+.recipe-card.selected .recipe-title {
+  color: var(--color-primary-dark);
+}
+
+.selected-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--color-primary);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}

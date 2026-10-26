@@ -11,11 +11,17 @@ interface Detail {
   fat: number | null
   steps: string[]
   ingredients: { name: string; amount: string }[]
+  equipment: string[]
 }
 
 const props = defineProps<{
   recipe: Recipe
   selectedIds: number[]
+  // Optional, will be connected to the ranking later.
+  // When they are not passed, the match pill and the HAVE/NEED tags stay hidden.
+  matchPercent?: number | null
+  haveIngredients?: string[]
+  haveEquipment?: string[]
 }>()
 
 defineEmits<{ toggleSelect: [id: number]; back: [] }>()
@@ -42,7 +48,7 @@ async function loadDetail() {
   const { data, error } = await supabase
     .from('recipes')
     .select(
-      'id, description, instructions, calories, protein_g, carbs_g, fat_g, recipe_ingredients(quantity, unit, ingredients(name))',
+      'id, description, instructions, calories, protein_g, carbs_g, fat_g, recipe_ingredients(quantity, unit, ingredients(name)), recipe_equipment(equipment(name))',
     )
     .eq('id', id)
     .single()
@@ -61,6 +67,7 @@ async function loadDetail() {
     carbs_g: number | null
     fat_g: number | null
     recipe_ingredients: { quantity: number; unit: string; ingredients: unknown }[]
+    recipe_equipment: { equipment: unknown }[]
   }
 
   detail.value = {
@@ -78,6 +85,7 @@ async function loadDetail() {
       name: nameOf(item.ingredients),
       amount: item.unit === 'whole' ? `${item.quantity}` : `${item.quantity} ${item.unit}`,
     })),
+    equipment: row.recipe_equipment.map((item) => nameOf(item.equipment)),
   }
 }
 
@@ -89,23 +97,52 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
     <button type="button" class="back-button" @click="$emit('back')">← Back to all recipes</button>
 
     <div class="detail-layout">
-      <!-- ingredients on the left -->
+      <!-- ingredients + equipment on the left -->
       <aside class="ingredients-card">
         <h3 class="section-title">Ingredients</h3>
         <p v-if="!detail" class="detail-loading">Loading...</p>
-        <ul v-else class="ingredient-list">
-          <li v-for="item in detail.ingredients" :key="item.name">
-            <span class="dot" />
-            <span>{{ item.amount }} {{ item.name }}</span>
-          </li>
-        </ul>
+
+        <template v-else>
+          <ul class="ingredient-list">
+            <li v-for="item in detail.ingredients" :key="item.name">
+              <span
+                class="dot"
+                :class="{ missing: haveIngredients && !haveIngredients.includes(item.name) }"
+              />
+              <span class="ingredient-name">{{ item.amount }} {{ item.name }}</span>
+              <span
+                v-if="haveIngredients"
+                class="tag"
+                :class="haveIngredients.includes(item.name) ? 'tag-have' : 'tag-need'"
+              >
+                {{ haveIngredients.includes(item.name) ? 'HAVE' : 'NEED' }}
+              </span>
+            </li>
+          </ul>
+
+          <h3 class="section-title equipment-title">Equipment</h3>
+          <div class="equipment-chips">
+            <span
+              v-for="name in detail.equipment"
+              :key="name"
+              class="equipment-chip"
+              :class="{ missing: haveEquipment && !haveEquipment.includes(name) }"
+            >
+              {{ name }}
+            </span>
+            <span v-if="!detail.equipment.length" class="no-equipment">No equipment needed</span>
+          </div>
+        </template>
       </aside>
 
       <!-- the recipe -->
       <article class="detail-card">
         <div class="detail-photo">
           <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" />
-          <span class="time-pill">{{ recipe.minutes }} min</span>
+          <div class="photo-pills">
+            <span v-if="matchPercent != null" class="match-pill">{{ matchPercent }}% match</span>
+            <span class="time-pill">{{ recipe.minutes }} min</span>
+          </div>
         </div>
 
         <div class="detail-body">

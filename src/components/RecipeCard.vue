@@ -12,7 +12,7 @@ defineEmits<{ open: [id: number]; toggleSelect: [id: number] }>()
 </script>
 
 <template>
-  <article class="recipe-card">
+  <article class="recipe-card" :class="{ selected }">
     <button type="button" class="recipe-link" @click="$emit('open', recipe.id)">
       <img
         v-if="recipe.image"
@@ -27,6 +27,8 @@ defineEmits<{ open: [id: number]; toggleSelect: [id: number] }>()
         {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
       </p>
     </button>
+
+    <span v-if="selected" class="selected-badge">✓ Selected</span>
 
     <button
       type="button"

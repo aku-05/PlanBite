@@ -371,3 +371,76 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* pills on the photo: match % and time */
+.photo-pills {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.photo-pills .time-pill {
+  position: static;
+}
+
+.match-pill {
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--color-primary);
+  border-radius: var(--radius-pill);
+}
+
+/* HAVE / NEED */
+.ingredient-name {
+  flex: 1;
+}
+
+.dot.missing {
+  background: #f5a623;
+}
+
+.tag {
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.tag-have {
+  color: var(--color-primary-dark);
+}
+
+.tag-need {
+  color: #f5a623;
+}
+
+/* equipment, separate from the ingredients */
+.equipment-title {
+  margin-top: 22px;
+}
+
+.equipment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.equipment-chip {
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--color-primary-soft);
+  border: 1px dashed var(--color-primary);
+  border-radius: var(--radius-pill);
+}
+
+.equipment-chip.missing {
+  background: #fff6e8;
+  border-color: #f5a623;
+}
+
+.no-equipment {
+  font-size: 12px;
+  color: var(--color-muted);
+}
