@@ -10,6 +10,7 @@ import MatchFilter, {
 } from '@/components/MatchFilter.vue'
 import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
 import type { Filters } from '@/components/MatchFilter.vue'
+import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -24,36 +25,26 @@ const activeFilters = ref<Filters>({
 })
 const searchQuery = ref('')
 
+// State for the ranked results (loading, error, and "which request is the newest")
+const isRanking = ref(false)
+const rankError = ref('')
+let rankRequestId = 0
+let rankTimer: ReturnType<typeof setTimeout> | undefined
+
 function scrollToResults() {
   document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' })
 }
 
-const filteredRecipes = computed(() =>
-  allRecipes.value.filter((recipe) => {
-    const recipeFilterData = recipeFiltersById.value[recipe.id]
-    if (!recipeFilterData) return false
-
-    const hasMealTimeMatch =
-      !activeFilters.value.mealtime || recipeFilterData.mealtime === activeFilters.value.mealtime
-    if (!hasMealTimeMatch) return false
-
-    const hasIngredientsMatch = activeFilters.value.ingredients.every((ingredientName) =>
-      recipeFilterData.ingredients.includes(ingredientName),
-    )
-    if (!hasIngredientsMatch) return false
-
-    const hasEquipmentMatch = activeFilters.value.equipment.every((equipmentName) =>
-      recipeFilterData.equipment.includes(equipmentName),
-    )
-
-    return hasEquipmentMatch
-  }),
+// True when the user has picked at least one ingredient, mealtime or piece of equipment
+const hasActiveFilters = computed(
+  () =>
+    activeFilters.value.ingredients.length > 0 ||
+    activeFilters.value.equipment.length > 0 ||
+    activeFilters.value.mealtime !== null,
 )
 
-// The big photo at the top uses the first recipe that has a picture
-const heroImage = computed(
-  () => filteredRecipes.value.find((recipe) => recipe.image)?.image ?? null,
-)
+// The big photo at the top uses the first shown recipe that has a picture
+const heroImage = computed(() => recipes.value.find((recipe) => recipe.image)?.image ?? null)
 
 // Recipes shown on screen: the filtered list, narrowed by the search box
 const visibleRecipes = computed(() => {
@@ -66,6 +57,15 @@ const visibleRecipes = computed(() => {
       ingredientNames.some((name) => name.toLowerCase().includes(q))
     )
   })
+})
+
+// The message shown when the list is empty, depending on why it is empty
+const emptyMessage = computed(() => {
+  if (searchQuery.value.trim()) return 'No recipes match your search.'
+  if (hasActiveFilters.value) {
+    return 'No recipes match these choices yet. Try removing an ingredient or a filter.'
+  }
+  return 'No recipes to show yet.'
 })
 
 // Load the recipes from Supabase when the page opens
@@ -173,10 +173,55 @@ async function loadRecipeFilters() {
   )
 }
 
-// Function called when the user finds matches in the MatchFilter component
+// Function called when the user changes the picks in the MatchFilter component
 function findMatches(filters: Filters) {
-  activeFilters.value = filters
-  recipes.value = filteredRecipes.value
+  // Copy the lists, because MatchFilter keeps changing its own arrays
+  activeFilters.value = {
+    ingredients: [...filters.ingredients],
+    mealtime: filters.mealtime,
+    equipment: [...filters.equipment],
+  }
+
+  // MatchFilter sends an update on every click, so wait a moment and ask Supabase only once
+  clearTimeout(rankTimer)
+  rankTimer = setTimeout(rankRecipes, 250)
+}
+
+// Ask Supabase for the recipes ranked from best match to worst (function rank_recipes)
+async function rankRecipes() {
+  const { ingredients, equipment, mealtime } = activeFilters.value
+
+  // Nothing picked: show the normal list, no ranking needed
+  if (!hasActiveFilters.value) {
+    rankRequestId++ // forget any answer that is still on its way
+    isRanking.value = false
+    rankError.value = ''
+    recipes.value = allRecipes.value
+    return
+  }
+
+  const requestId = ++rankRequestId
+  isRanking.value = true
+  rankError.value = ''
+
+  const { data, error } = await supabase.rpc('rank_recipes', {
+    p_ingredients: ingredients,
+    p_equipment: equipment,
+    p_mealtime: mealtime,
+  })
+
+  // The user changed the picks while we waited: this answer is old, ignore it
+  if (requestId !== rankRequestId) return
+
+  isRanking.value = false
+
+  if (error) {
+    console.error('Could not rank recipes:', error.message)
+    rankError.value = 'We could not load your matches. Please try again.'
+    return
+  }
+
+  recipes.value = toRankedRecipes((data ?? []) as RankedRow[], activeFilters.value)
 }
 
 // Function to read the category name from the ingredient_categories field, handling both array and object formats
@@ -230,12 +275,26 @@ function readNestedNames(value: unknown, relationName: string): string[] {
     <MatchFilter :ingredients="ingredientsCategories" :mealtimes="mealtimes" :equipment="equipmentOptions"
       @find-matches="findMatches" />
     <section>
-      <h2 id="results" class="recipes-title">Start with something delicious</h2>
-      <p class="recipes-subtitle">Seasonal ideas while you build your ingredient match.</p>
+      <h2 id="results" class="recipes-title">
+        {{ hasActiveFilters ? 'Your best matches' : 'Start with something delicious' }}
+      </h2>
+      <p class="recipes-subtitle">
+        {{
+          hasActiveFilters
+            ? 'Ranked from the best match to the lowest.'
+            : 'Seasonal ideas while you build your ingredient match.'
+        }}
+      </p>
 
-      <p v-if="!visibleRecipes.length" class="recipes-subtitle">No recipes match your search.</p>
+      <!-- loading, error and empty states -->
+      <p v-if="isRanking" class="recipes-subtitle" role="status">Finding your best matches...</p>
+      <p v-else-if="rankError" class="recipes-subtitle recipes-error" role="alert">
+        {{ rankError }}
+        <button type="button" class="retry-button" @click="rankRecipes">Try again</button>
+      </p>
+      <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
 
-      <div class="recipe-grid">
+      <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
         <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe" />
       </div>
     </section>
