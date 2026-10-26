@@ -11,6 +11,10 @@ import MatchFilter, {
 import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
 import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
+import AdminPage from '@/components/AdminPage.vue'
+
+// Anyone who opens localhost:5173/admin sees the admin login instead of the public site
+const isAdminPage = window.location.pathname.startsWith('/admin')
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -247,50 +251,54 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 </script>
 
 <template>
-  <NavBar :selected-count="selectedIds.length" @home="goHome" />
+  <AdminPage v-if="isAdminPage" />
 
-  <HeroSection
-    v-show="!viewedRecipe"
-    :image="heroImage"
-    v-model="searchQuery"
-    @search="scrollToResults"
-  />
+  <template v-else>
+    <NavBar :selected-count="selectedIds.length" @home="goHome" />
 
-  <div class="main-layout">
-    <MatchFilter
+    <HeroSection
       v-show="!viewedRecipe"
-      :ingredients="ingredientsCategories"
-      :mealtimes="mealtimes"
-      :equipment="equipmentOptions"
-      @find-matches="findMatches"
+      :image="heroImage"
+      v-model="searchQuery"
+      @search="scrollToResults"
     />
 
-    <RecipeDetail
-      v-if="viewedRecipe"
-      :recipe="viewedRecipe"
-      :selected-ids="selectedIds"
-      @toggle-select="toggleSelect"
-      @back="goHome"
-    />
+    <div class="main-layout">
+      <MatchFilter
+        v-show="!viewedRecipe"
+        :ingredients="ingredientsCategories"
+        :mealtimes="mealtimes"
+        :equipment="equipmentOptions"
+        @find-matches="findMatches"
+      />
 
-    <section v-show="!viewedRecipe">
-      <h2 id="results" class="recipes-title">Start with something delicious</h2>
-      <p class="recipes-subtitle">Seasonal ideas while you build your ingredient match.</p>
+      <RecipeDetail
+        v-if="viewedRecipe"
+        :recipe="viewedRecipe"
+        :selected-ids="selectedIds"
+        @toggle-select="toggleSelect"
+        @back="goHome"
+      />
 
-      <p v-if="!visibleRecipes.length" class="recipes-subtitle">No recipes match your search.</p>
+      <section v-show="!viewedRecipe">
+        <h2 id="results" class="recipes-title">Start with something delicious</h2>
+        <p class="recipes-subtitle">Seasonal ideas while you build your ingredient match.</p>
 
-      <div class="recipe-grid">
-        <RecipeCard
-          v-for="recipe in visibleRecipes"
-          :key="recipe.id"
-          :recipe="recipe"
-          :selected="selectedIds.includes(recipe.id)"
-          @open="viewRecipe"
-          @toggle-select="toggleSelect"
-        />
-      </div>
-    </section>
-  </div>
+        <p v-if="!visibleRecipes.length" class="recipes-subtitle">No recipes match your search.</p>
+
+        <div class="recipe-grid">
+          <RecipeCard
+            v-for="recipe in visibleRecipes"
+            :key="recipe.id"
+            :recipe="recipe"
+            :selected="selectedIds.includes(recipe.id)"
+            @open="viewRecipe"
+            @toggle-select="toggleSelect"
+          />
+        </div>
+      </section>
+    </div>
+  </template>
 </template>
 
 <style scoped src="./assets/styles/pages/home.css"></style>
