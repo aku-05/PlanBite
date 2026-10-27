@@ -94,9 +94,6 @@ const hasActiveFilters = computed(
     activeFilters.value.mealtime !== null,
 )
 
-// The big photo at the top uses the first shown recipe that has a picture
-const heroImage = computed(() => recipes.value.find((recipe) => recipe.image)?.image ?? null)
-
 // Recipes shown on screen: the filtered list, narrowed by the search box
 const visibleRecipes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -333,7 +330,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 <template>
   <NavBar :selected-count="selectedIds.length" @home="goHome" />
 
-  <HeroSection v-show="!isRecipePage" :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
+  <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
   <div class="main-layout">
     <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
