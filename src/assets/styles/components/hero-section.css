@@ -67,12 +67,29 @@
   outline: none;
 }
 
-/* big photo on the right */
-.hero-image {
-  position: relative;
-  aspect-ratio: 16 / 9;
+/* animated logo on the right (click to replay) */
+.hero-logo {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: #fdfdfd; /* same white as the video */
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: var(--color-primary-soft) center / cover;
+  cursor: pointer;
+}
+
+.hero-logo:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.hero-logo video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  pointer-events: none; /* the click goes to the button */
 }
 
 @media (max-width: 900px) {
