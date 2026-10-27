@@ -10,6 +10,7 @@ import MatchFilter, {
 } from '@/components/MatchFilter.vue'
 import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
 import type { Filters } from '@/components/MatchFilter.vue'
+import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 
 const recipes = ref<Recipe[]>([])
@@ -30,6 +31,42 @@ const isRanking = ref(false)
 const rankError = ref('')
 let rankRequestId = 0
 let rankTimer: ReturnType<typeof setTimeout> | undefined
+
+const viewedId = ref<number | null>(null) // recipe being viewed (null = home page)
+const selectedIds = ref<number[]>([]) // recipes chosen with the + buttons
+
+// Look in the ranked list first, so the details page also gets the match info
+const viewedRecipe = computed(
+  () =>
+    recipes.value.find((recipe) => recipe.id === viewedId.value) ??
+    allRecipes.value.find((recipe) => recipe.id === viewedId.value) ??
+    null,
+)
+
+// What the user picked in the filter, used for the HAVE / NEED tags on the details page.
+// Stays undefined when nothing was picked, so the tags are hidden.
+const haveIngredients = computed(() =>
+  activeFilters.value.ingredients.length ? activeFilters.value.ingredients : undefined,
+)
+const haveEquipment = computed(() =>
+  activeFilters.value.equipment.length ? activeFilters.value.equipment : undefined,
+)
+
+function viewRecipe(id: number) {
+  viewedId.value = id
+  window.scrollTo(0, 0)
+}
+
+function goHome() {
+  viewedId.value = null
+  window.scrollTo(0, 0)
+}
+
+function toggleSelect(id: number) {
+  const index = selectedIds.value.indexOf(id)
+  if (index === -1) selectedIds.value.push(id)
+  else selectedIds.value.splice(index, 1)
+}
 
 function scrollToResults() {
   document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' })
@@ -268,13 +305,36 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 </script>
 
 <template>
-  <NavBar :selected-count="3" />
-  <HeroSection :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
+  <NavBar :selected-count="selectedIds.length" @home="goHome" />
+
+  <HeroSection
+    v-show="!viewedRecipe"
+    :image="heroImage"
+    v-model="searchQuery"
+    @search="scrollToResults"
+  />
 
   <div class="main-layout">
-    <MatchFilter :ingredients="ingredientsCategories" :mealtimes="mealtimes" :equipment="equipmentOptions"
-      @find-matches="findMatches" />
-    <section>
+    <MatchFilter
+      v-show="!viewedRecipe"
+      :ingredients="ingredientsCategories"
+      :mealtimes="mealtimes"
+      :equipment="equipmentOptions"
+      @find-matches="findMatches"
+    />
+
+    <RecipeDetail
+      v-if="viewedRecipe"
+      :recipe="viewedRecipe"
+      :selected-ids="selectedIds"
+      :match-percent="viewedRecipe.matchPercent"
+      :have-ingredients="haveIngredients"
+      :have-equipment="haveEquipment"
+      @toggle-select="toggleSelect"
+      @back="goHome"
+    />
+
+    <section v-show="!viewedRecipe">
       <h2 id="results" class="recipes-title">
         {{ hasActiveFilters ? 'Your best matches' : 'Start with something delicious' }}
       </h2>
@@ -295,7 +355,14 @@ function readNestedNames(value: unknown, relationName: string): string[] {
       <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
 
       <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
-        <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe" />
+        <RecipeCard
+          v-for="recipe in visibleRecipes"
+          :key="recipe.id"
+          :recipe="recipe"
+          :selected="selectedIds.includes(recipe.id)"
+          @open="viewRecipe"
+          @toggle-select="toggleSelect"
+        />
       </div>
     </section>
   </div>

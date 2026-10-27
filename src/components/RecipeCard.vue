@@ -13,7 +13,8 @@ export interface Recipe {
   missingEquipment?: string[]
 }
 
-defineProps<{ recipe: Recipe }>()
+defineProps<{ recipe: Recipe; selected?: boolean }>()
+defineEmits<{ open: [id: number]; toggleSelect: [id: number] }>()
 
 // Show at most 3 names so the card stays small: "Cheese, Tomato, Salt +2 more"
 function shortList(names: string[]) {
@@ -23,27 +24,36 @@ function shortList(names: string[]) {
 </script>
 
 <template>
-  <article>
-    <div class="recipe-image-wrap">
-      <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" class="recipe-image" loading="lazy" />
-      <div v-else class="recipe-image" />
-      <span v-if="recipe.matchPercent !== undefined" class="match-pill">
-        {{ recipe.matchPercent }}% match
-      </span>
-    </div>
-    <h3 class="recipe-title">{{ recipe.title }}</h3>
-    <p class="recipe-info">
-      {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
-    </p>
-    <p v-if="recipe.ingredientsTotal" class="recipe-info">
-      You have {{ recipe.ingredientsMatched }} of {{ recipe.ingredientsTotal }} ingredients
-    </p>
-    <p v-if="recipe.missingIngredients?.length" class="recipe-missing">
-      Missing: {{ shortList(recipe.missingIngredients) }}
-    </p>
-    <p v-if="recipe.missingEquipment?.length" class="recipe-missing">
-      Needs: {{ shortList(recipe.missingEquipment) }}
-    </p>
+  <article class="recipe-card" :class="{ selected }">
+    <!-- photo + text open the details page -->
+    <button type="button" class="recipe-link" @click="$emit('open', recipe.id)">
+      <div class="recipe-image-wrap">
+        <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" class="recipe-image" loading="lazy" />
+        <div v-else class="recipe-image" />
+        <span v-if="recipe.matchPercent !== undefined" class="match-pill">
+          {{ recipe.matchPercent }}% match
+        </span>
+      </div>
+      <h3 class="recipe-title">{{ recipe.title }}</h3>
+      <p class="recipe-info">
+        {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
+      </p>
+      <p v-if="recipe.ingredientsTotal" class="recipe-info">
+        You have {{ recipe.ingredientsMatched }} of {{ recipe.ingredientsTotal }} ingredients
+      </p>
+      <p v-if="recipe.missingIngredients?.length" class="recipe-missing">
+        Missing: {{ shortList(recipe.missingIngredients) }}
+      </p>
+      <p v-if="recipe.missingEquipment?.length" class="recipe-missing">
+        Needs: {{ shortList(recipe.missingEquipment) }}
+      </p>
+    </button>
+
+    <!-- + / ✓ select button -->
+    <button type="button" class="select-mark" :class="{ on: selected }" :aria-pressed="selected"
+      :aria-label="selected ? 'Remove from selected' : 'Add to selected'" @click="$emit('toggleSelect', recipe.id)">
+      {{ selected ? '✓' : '+' }}
+    </button>
   </article>
 </template>
 
