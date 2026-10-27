@@ -5,24 +5,44 @@ export interface Recipe {
   image: string | null
   minutes: number
   kcal: number | null
+  // Only set when the recipes come back ranked from the database
+  matchPercent?: number
+  ingredientsMatched?: number
+  ingredientsTotal?: number
+  missingIngredients?: string[]
+  missingEquipment?: string[]
 }
 
 defineProps<{ recipe: Recipe }>()
+
+// Show at most 3 names so the card stays small: "Cheese, Tomato, Salt +2 more"
+function shortList(names: string[]) {
+  const shown = names.slice(0, 3).join(', ')
+  return names.length > 3 ? `${shown} +${names.length - 3} more` : shown
+}
 </script>
 
 <template>
   <article>
-    <img
-      v-if="recipe.image"
-      :src="recipe.image"
-      :alt="recipe.title"
-      class="recipe-image"
-      loading="lazy"
-    />
-    <div v-else class="recipe-image" />
+    <div class="recipe-image-wrap">
+      <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" class="recipe-image" loading="lazy" />
+      <div v-else class="recipe-image" />
+      <span v-if="recipe.matchPercent !== undefined" class="match-pill">
+        {{ recipe.matchPercent }}% match
+      </span>
+    </div>
     <h3 class="recipe-title">{{ recipe.title }}</h3>
     <p class="recipe-info">
       {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
+    </p>
+    <p v-if="recipe.ingredientsTotal" class="recipe-info">
+      You have {{ recipe.ingredientsMatched }} of {{ recipe.ingredientsTotal }} ingredients
+    </p>
+    <p v-if="recipe.missingIngredients?.length" class="recipe-missing">
+      Missing: {{ shortList(recipe.missingIngredients) }}
+    </p>
+    <p v-if="recipe.missingEquipment?.length" class="recipe-missing">
+      Needs: {{ shortList(recipe.missingEquipment) }}
     </p>
   </article>
 </template>

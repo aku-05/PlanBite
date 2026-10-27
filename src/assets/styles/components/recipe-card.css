@@ -18,3 +18,28 @@
   font-size: 11px;
   color: var(--color-muted);
 }
+
+/* match percentage badge on top of the photo */
+.recipe-image-wrap {
+  position: relative;
+}
+
+.match-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-primary-dark);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgba(20, 35, 27, 0.18);
+}
+
+/* what the user still needs for this recipe */
+.recipe-missing {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}

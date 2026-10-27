@@ -36,10 +36,6 @@ function searchRecipes() {
     </div>
 
     <div class="hero-image" :style="image ? { backgroundImage: 'url(' + image + ')' } : undefined">
-      <div class="match-badge">
-        <strong>96% match</strong>
-        <span>8 of 9 ingredients ready</span>
-      </div>
     </div>
   </section>
 </template>

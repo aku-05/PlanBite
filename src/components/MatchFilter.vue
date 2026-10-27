@@ -92,6 +92,9 @@ const shownEquipment = computed(() =>
   showAllEquipment.value ? equipmentOptions.value : equipmentOptions.value.slice(0, 5),
 )
 
+const hiddenCountEquipment = computed(() => Math.max(equipmentOptions.value.length - 5, 0))
+const canToggleEquipment = computed(() => equipmentOptions.value.length > 5)
+
 // Toggle an item in a list: add it if it's not there, remove it if it is
 function toggleItem(list: string[], item: string) {
   const index = list.indexOf(item)
