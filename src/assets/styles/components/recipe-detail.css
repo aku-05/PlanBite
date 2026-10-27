@@ -444,3 +444,21 @@
   font-size: 12px;
   color: var(--color-muted);
 }
+
+/* rating box: clickable stars, error, average under the title */
+.star {
+  cursor: pointer;
+}
+
+.star:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.rating-box .rating-error {
+  color: #b3261e;
+}
+
+.title-rating {
+  margin: 0 0 10px;
+}

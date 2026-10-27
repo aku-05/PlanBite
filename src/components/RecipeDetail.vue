@@ -2,6 +2,8 @@
 import { ref, computed, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import type { Recipe } from '@/components/RecipeCard.vue'
+import RatingBadge from '@/components/RatingBadge.vue'
+import { getMyRating, saveMyRating, submitRating, type RatingStats } from '@/lib/ratings'
 
 interface Detail {
   description: string
@@ -22,12 +24,16 @@ const props = defineProps<{
   matchPercent?: number | null
   haveIngredients?: string[]
   haveEquipment?: string[]
+  // Average + number of ratings from all users
+  ratingStats?: RatingStats
 }>()
 
-defineEmits<{ toggleSelect: [id: number]; back: [] }>()
+const emit = defineEmits<{ toggleSelect: [id: number]; back: []; rated: [] }>()
 
 const detail = ref<Detail | null>(null)
-const rating = ref(0)
+const myRating = ref(0) // stars this browser gave (0 = not rated yet)
+const isSavingRating = ref(false)
+const ratingError = ref('')
 const ratingLabels = ['Disappointing', 'Okay', 'Good', 'Great', 'Excellent']
 
 // Get the name from a Supabase relation (it can come as an object or a list)
@@ -43,7 +49,8 @@ watch(() => props.recipe.id, loadDetail, { immediate: true })
 async function loadDetail() {
   const id = props.recipe.id
   detail.value = null
-  rating.value = 0
+  myRating.value = getMyRating(id)
+  ratingError.value = ''
 
   const { data, error } = await supabase
     .from('recipes')
@@ -89,6 +96,27 @@ async function loadDetail() {
   }
 }
 
+// Save the stars the user clicked, then tell App.vue so the averages are reloaded
+async function rate(stars: number) {
+  if (isSavingRating.value) return
+
+  const id = props.recipe.id
+  isSavingRating.value = true
+  ratingError.value = ''
+
+  try {
+    await submitRating(id, stars)
+    saveMyRating(id, stars)
+    if (id === props.recipe.id) myRating.value = stars // the user may have opened another recipe meanwhile
+    emit('rated')
+  } catch (error) {
+    console.error('Could not save rating:', error)
+    ratingError.value = 'We could not save your rating. Please try again.'
+  } finally {
+    isSavingRating.value = false
+  }
+}
+
 const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
 </script>
 
@@ -105,16 +133,10 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
         <template v-else>
           <ul class="ingredient-list">
             <li v-for="item in detail.ingredients" :key="item.name">
-              <span
-                class="dot"
-                :class="{ missing: haveIngredients && !haveIngredients.includes(item.name) }"
-              />
+              <span class="dot" :class="{ missing: haveIngredients && !haveIngredients.includes(item.name) }" />
               <span class="ingredient-name">{{ item.amount }} {{ item.name }}</span>
-              <span
-                v-if="haveIngredients"
-                class="tag"
-                :class="haveIngredients.includes(item.name) ? 'tag-have' : 'tag-need'"
-              >
+              <span v-if="haveIngredients" class="tag"
+                :class="haveIngredients.includes(item.name) ? 'tag-have' : 'tag-need'">
                 {{ haveIngredients.includes(item.name) ? 'HAVE' : 'NEED' }}
               </span>
             </li>
@@ -122,12 +144,8 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
 
           <h3 class="section-title equipment-title">Equipment</h3>
           <div class="equipment-chips">
-            <span
-              v-for="name in detail.equipment"
-              :key="name"
-              class="equipment-chip"
-              :class="{ missing: haveEquipment && !haveEquipment.includes(name) }"
-            >
+            <span v-for="name in detail.equipment" :key="name" class="equipment-chip"
+              :class="{ missing: haveEquipment && !haveEquipment.includes(name) }">
               {{ name }}
             </span>
             <span v-if="!detail.equipment.length" class="no-equipment">No equipment needed</span>
@@ -148,16 +166,13 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
         <div class="detail-body">
           <div class="title-row">
             <h2 class="detail-title">{{ recipe.title }}</h2>
-            <button
-              type="button"
-              class="select-button"
-              :class="{ on: isSelected }"
-              :aria-pressed="isSelected"
-              @click="$emit('toggleSelect', recipe.id)"
-            >
+            <button type="button" class="select-button" :class="{ on: isSelected }" :aria-pressed="isSelected"
+              @click="$emit('toggleSelect', recipe.id)">
               {{ isSelected ? '✓ Selected' : '+ Select recipe' }}
             </button>
           </div>
+
+          <RatingBadge :stats="ratingStats" class="title-rating" />
 
           <p v-if="!detail" class="detail-loading">Loading recipe...</p>
 
@@ -190,27 +205,24 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
                 </ol>
               </div>
 
-              <!-- rating (looks only, not saved yet) -->
+              <!-- rating: saved in Supabase, one rating per browser (it can be changed) -->
               <aside class="rating-box">
                 <h3>Rate this recipe</h3>
                 <p>Choose a rating from 1–5 stars. No account is needed.</p>
                 <div class="stars">
-                  <button
-                    v-for="star in 5"
-                    :key="star"
-                    type="button"
-                    class="star"
-                    :class="{ on: star <= rating }"
-                    :aria-label="`${star} stars`"
-                    @click="rating = star"
-                  >
+                  <button v-for="star in 5" :key="star" type="button" class="star" :class="{ on: star <= myRating }"
+                    :disabled="isSavingRating" :aria-label="`${star} stars`" @click="rate(star)">
                     ★
                   </button>
                 </div>
                 <p class="rating-note">
-                  {{ rating ? `You chose ${rating} of 5 (${ratingLabels[rating - 1]}).` : 'Tap a star to rate.' }}
+                  {{
+                    myRating
+                      ? `Your rating: ${myRating} of 5 (${ratingLabels[myRating - 1]}). Tap a star to change it.`
+                      : 'Tap a star to rate.'
+                  }}
                 </p>
-                <p class="rating-note">Ratings are not saved yet.</p>
+                <p v-if="ratingError" class="rating-note rating-error" role="alert">{{ ratingError }}</p>
               </aside>
             </div>
           </template>

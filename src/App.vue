@@ -12,6 +12,7 @@ import RecipeCard, { type Recipe } from '@/components/RecipeCard.vue'
 import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
+import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -25,6 +26,7 @@ const activeFilters = ref<Filters>({
   equipment: [],
 })
 const searchQuery = ref('')
+const ratingStats = ref<Record<number, RatingStats>>({}) // average + count per recipe id
 
 // State for the ranked results (loading, error, and "which request is the newest")
 const isRanking = ref(false)
@@ -131,6 +133,7 @@ onMounted(async () => {
   loadIngredientsCategories()
   loadMealtime()
   loadEquipment()
+  loadRatingStats()
 })
 
 // function to load ingredients and categories from Supabase, will call it onMounted
@@ -167,6 +170,15 @@ async function loadMealtime() {
     id: row.id,
     name: row.name,
   }))
+}
+
+// Load the average rating of every recipe (also called again after the user rates a recipe)
+async function loadRatingStats() {
+  try {
+    ratingStats.value = await fetchRatingStats()
+  } catch (error) {
+    console.error('Could not load ratings:', error)
+  }
 }
 
 async function loadEquipment() {
@@ -307,32 +319,16 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 <template>
   <NavBar :selected-count="selectedIds.length" @home="goHome" />
 
-  <HeroSection
-    v-show="!viewedRecipe"
-    :image="heroImage"
-    v-model="searchQuery"
-    @search="scrollToResults"
-  />
+  <HeroSection v-show="!viewedRecipe" :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
 
   <div class="main-layout">
-    <MatchFilter
-      v-show="!viewedRecipe"
-      :ingredients="ingredientsCategories"
-      :mealtimes="mealtimes"
-      :equipment="equipmentOptions"
-      @find-matches="findMatches"
-    />
+    <MatchFilter v-show="!viewedRecipe" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+      :equipment="equipmentOptions" @find-matches="findMatches" />
 
-    <RecipeDetail
-      v-if="viewedRecipe"
-      :recipe="viewedRecipe"
-      :selected-ids="selectedIds"
-      :match-percent="viewedRecipe.matchPercent"
-      :have-ingredients="haveIngredients"
-      :have-equipment="haveEquipment"
-      @toggle-select="toggleSelect"
-      @back="goHome"
-    />
+    <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
+      :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
+      :rating-stats="ratingStats[viewedRecipe.id]" @toggle-select="toggleSelect" @rated="loadRatingStats"
+      @back="goHome" />
 
     <section v-show="!viewedRecipe">
       <h2 id="results" class="recipes-title">
@@ -355,14 +351,9 @@ function readNestedNames(value: unknown, relationName: string): string[] {
       <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
 
       <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
-        <RecipeCard
-          v-for="recipe in visibleRecipes"
-          :key="recipe.id"
-          :recipe="recipe"
-          :selected="selectedIds.includes(recipe.id)"
-          @open="viewRecipe"
-          @toggle-select="toggleSelect"
-        />
+        <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe"
+          :selected="selectedIds.includes(recipe.id)" :rating="ratingStats[recipe.id]" @open="viewRecipe"
+          @toggle-select="toggleSelect" />
       </div>
     </section>
   </div>
