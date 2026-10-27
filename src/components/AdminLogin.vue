@@ -1,0 +1,174 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { supabase } from '@/lib/supabase'
+
+const email = ref('')
+const password = ref('')
+const remember = ref(true)
+const loading = ref(false)
+const errorMessage = ref('')
+const signedInEmail = ref<string | null>(null)
+const emit = defineEmits<{ signedIn: [] }>()
+
+// Asks the database if the signed-in user is in the admins table
+async function checkAdmin(): Promise<boolean> {
+  const { data } = await supabase.rpc('is_admin')
+  return data === true
+}
+
+// If the admin is already signed in, show that instead of the form
+onMounted(async () => {
+  const { data } = await supabase.auth.getSession()
+  if (data.session && (await checkAdmin())) {
+    signedInEmail.value = data.session.user.email ?? null
+  }
+})
+
+async function signIn() {
+  errorMessage.value = ''
+  loading.value = true
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.value.trim(),
+    password: password.value,
+  })
+
+  if (error) {
+    loading.value = false
+    errorMessage.value = 'Incorrect email or password.'
+    return
+  }
+
+  if (!(await checkAdmin())) {
+    await supabase.auth.signOut()
+    loading.value = false
+    errorMessage.value = 'This account is not an administrator.'
+    return
+  }
+
+  loading.value = false
+  password.value = ''
+  signedInEmail.value = data.user.email ?? null
+  emit('signedIn')
+}
+
+async function signOut() {
+  await supabase.auth.signOut()
+  signedInEmail.value = null
+}
+</script>
+
+<template>
+  <div class="admin-page">
+    <!-- dark side on the left -->
+    <section class="admin-intro">
+      <div class="admin-brand">
+        <img src="/images/logo.png" alt="" />
+        <span>PlanBite</span>
+      </div>
+
+      <div>
+        <p class="admin-tag">Administrator workspace</p>
+        <h1>Keep every bite trustworthy.</h1>
+        <p class="admin-intro-text">
+          Review community ideas, maintain recipe quality, and keep PlanBite's kitchen matching
+          accurate.
+        </p>
+      </div>
+
+      <div class="admin-photo">
+        
+      </div>
+    </section>
+
+    <!-- form side on the right -->
+    <section class="admin-form-side">
+      <div class="admin-card">
+        <div class="admin-shield">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </div>
+
+        <!-- already signed in -->
+        <template v-if="signedInEmail">
+          <h2>You're signed in</h2>
+          <p class="admin-card-text">
+            Signed in as {{ signedInEmail }}. The admin dashboard comes next.
+          </p>
+          <button type="button" class="admin-signout" @click="signOut">Sign out</button>
+        </template>
+
+        <!-- sign in form -->
+        <form v-else @submit.prevent="signIn">
+          <h2>PlanBite admin</h2>
+          <p class="admin-card-text">
+            Sign in with your existing administrator credentials to manage recipes and suggestions.
+          </p>
+
+          <label class="admin-label" for="admin-email">Admin email</label>
+          <div class="admin-field">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M3 7l9 6 9-6" />
+            </svg>
+            <input
+              id="admin-email"
+              v-model="email"
+              type="email"
+              autocomplete="email"
+              placeholder="admin@planbite.com"
+              required
+            />
+          </div>
+
+          <label class="admin-label" for="admin-password">Password</label>
+          <div class="admin-field">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="5" y="11" width="14" height="9" rx="2" />
+              <path d="M8 11V8a4 4 0 018 0v3" />
+            </svg>
+            <input
+              id="admin-password"
+              v-model="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Your password"
+              required
+            />
+          </div>
+
+          <div class="admin-options">
+            <label class="admin-remember">
+              <input v-model="remember" type="checkbox" />
+              Remember this device
+            </label>
+            <button type="button" class="admin-help">Need access help?</button>
+          </div>
+
+          <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
+
+          <button type="submit" class="primary-button admin-submit" :disabled="loading">
+            {{ loading ? 'Signing in...' : 'Secure sign in' }}
+          </button>
+
+          <div class="admin-notice">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" />
+            </svg>
+            <span>
+              Admin credentials are issued by the backend team. Registration and password creation
+              are not available here.
+            </span>
+          </div>
+        </form>
+      </div>
+
+      <p class="admin-footer">Secure admin-only access · PlanBite</p>
+    </section>
+  </div>
+</template>
+
+<style scoped src="../assets/styles/components/admin-login.css"></style>

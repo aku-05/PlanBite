@@ -1,0 +1,237 @@
+.admin-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+}
+
+/* dark side on the left */
+.admin-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 32px 40px;
+  color: #ffffff;
+  background: #0f1a14;
+}
+
+.admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.admin-brand img {
+  height: 36px;
+  width: auto;
+}
+
+.admin-tag {
+  margin: 0 0 14px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+}
+
+.admin-intro h1 {
+  margin: 0 0 16px;
+  font-size: clamp(32px, 4vw, 44px);
+  line-height: 1.1;
+  font-weight: 800;
+}
+
+.admin-intro-text {
+  max-width: 380px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #b9c2bd;
+}
+
+.admin-photo {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #1d2b23 url('/images/cooking_recipe_picture.png') center / cover;
+  border-radius: var(--radius-lg);
+}
+
+/* form side on the right */
+.admin-form-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 32px 24px;
+}
+
+.admin-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 32px rgb(20 35 27 / 10%);
+}
+
+.admin-shield {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+  color: var(--color-primary-dark);
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-md);
+}
+
+.admin-card h2 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.admin-card-text {
+  margin: 0 0 20px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.admin-label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.admin-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.admin-field:focus-within {
+  outline: 2px solid var(--color-primary-dark);
+}
+
+.admin-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--color-text);
+  background: none;
+  border: 0;
+}
+
+.admin-field input:focus {
+  outline: none;
+}
+
+.admin-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 14px 0 18px;
+  font-size: 11px;
+}
+
+.admin-remember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-remember input {
+  accent-color: var(--color-primary-dark);
+}
+
+.admin-help {
+  padding: 0;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--color-primary-dark);
+  background: none;
+  border: 0;
+}
+
+.admin-error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #a33a00;
+  background: #fff0e6;
+  border-radius: var(--radius-sm);
+}
+
+.admin-submit {
+  width: 100%;
+  padding: 13px;
+  font-size: 13px;
+}
+
+.admin-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.admin-notice {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  background: #fff6e8;
+  border-radius: var(--radius-md);
+}
+
+.admin-notice svg {
+  flex-shrink: 0;
+  color: #f5a623;
+}
+
+.admin-footer {
+  margin: 0;
+  font-size: 10px;
+  color: var(--color-muted);
+}
+
+.admin-signout {
+  padding: 10px 20px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+}
+
+@media (max-width: 900px) {
+  .admin-page {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-photo {
+    display: none;
+  }
+}
+
+.admin-brand img {
+  padding: 4px;
+  background: #ffffff;
+  border-radius: var(--radius-sm);
+}
