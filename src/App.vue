@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { supabase } from './lib/supabase'
 import NavBar from '@/components/NavBar.vue'
 import HeroSection from '@/components/HeroSection.vue'
@@ -34,7 +35,13 @@ const rankError = ref('')
 let rankRequestId = 0
 let rankTimer: ReturnType<typeof setTimeout> | undefined
 
-const viewedId = ref<number | null>(null) // recipe being viewed (null = home page)
+const route = useRoute()
+const router = useRouter()
+
+// The address decides what is shown: "/" = home page, "/recipe/12" = details of recipe 12
+const viewedId = computed(() => (route.name === 'recipe' ? Number(route.params.id) : null))
+const isRecipePage = computed(() => viewedId.value !== null)
+const recipesLoaded = ref(false) // lets us tell "still loading" from "recipe not found"
 const selectedIds = ref<number[]>([]) // recipes chosen with the + buttons
 
 // Look in the ranked list first, so the details page also gets the match info
@@ -55,13 +62,18 @@ const haveEquipment = computed(() =>
 )
 
 function viewRecipe(id: number) {
-  viewedId.value = id
-  window.scrollTo(0, 0)
+  router.push({ name: 'recipe', params: { id } })
 }
 
 function goHome() {
-  viewedId.value = null
-  window.scrollTo(0, 0)
+  router.push({ name: 'home' })
+}
+
+// "Back" button on the details page: same as the browser's back button when the user
+// came from this site, otherwise (page opened from a link) go to the home page
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else goHome()
 }
 
 function toggleSelect(id: number) {
@@ -116,6 +128,7 @@ onMounted(async () => {
 
   if (error) {
     console.error('Could not load recipes:', error.message)
+    recipesLoaded.value = true
     return
   }
 
@@ -127,6 +140,7 @@ onMounted(async () => {
     kcal: row.calories,
   }))
   recipes.value = allRecipes.value
+  recipesLoaded.value = true
 
   await loadRecipeFilters()
 
@@ -319,18 +333,27 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 <template>
   <NavBar :selected-count="selectedIds.length" @home="goHome" />
 
-  <HeroSection v-show="!viewedRecipe" :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
+  <HeroSection v-show="!isRecipePage" :image="heroImage" v-model="searchQuery" @search="scrollToResults" />
 
   <div class="main-layout">
-    <MatchFilter v-show="!viewedRecipe" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+    <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
       :equipment="equipmentOptions" @find-matches="findMatches" />
 
     <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
       :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
       :rating-stats="ratingStats[viewedRecipe.id]" @toggle-select="toggleSelect" @rated="loadRatingStats"
-      @back="goHome" />
+      @back="goBack" />
 
-    <section v-show="!viewedRecipe">
+    <!-- opened by address (/recipe/12) before the recipes arrived, or the id does not exist -->
+    <p v-else-if="isRecipePage" class="recipes-subtitle" style="grid-column: 1 / -1" role="status">
+      <template v-if="!recipesLoaded">Loading recipe...</template>
+      <template v-else>
+        We could not find this recipe.
+        <button type="button" class="retry-button" @click="goHome">Back to all recipes</button>
+      </template>
+    </p>
+
+    <section v-show="!isRecipePage">
       <h2 id="results" class="recipes-title">
         {{ hasActiveFilters ? 'Your best matches' : 'Start with something delicious' }}
       </h2>
