@@ -1,0 +1,17 @@
+.rating-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.rating-badge strong {
+  color: var(--color-text);
+  font-weight: 800;
+}
+
+.rating-star {
+  color: #f5a623;
+}

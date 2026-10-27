@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RatingBadge from '@/components/RatingBadge.vue'
+import type { RatingStats } from '@/lib/ratings'
+
 export interface Recipe {
   id: number
   title: string
@@ -13,7 +16,7 @@ export interface Recipe {
   missingEquipment?: string[]
 }
 
-defineProps<{ recipe: Recipe; selected?: boolean }>()
+defineProps<{ recipe: Recipe; selected?: boolean; rating?: RatingStats }>()
 defineEmits<{ open: [id: number]; toggleSelect: [id: number] }>()
 
 // Show at most 3 names so the card stays small: "Cheese, Tomato, Salt +2 more"
@@ -38,6 +41,7 @@ function shortList(names: string[]) {
       <p class="recipe-info">
         {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
       </p>
+      <RatingBadge :stats="rating" />
       <p v-if="recipe.ingredientsTotal" class="recipe-info">
         You have {{ recipe.ingredientsMatched }} of {{ recipe.ingredientsTotal }} ingredients
       </p>
