@@ -1,8 +1,22 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { defineComponent } from 'vue'
+
+// App.vue draws the home page and the recipe details itself,
+// so the routes only describe the addresses and need no component of their own.
+const NoView = defineComponent({ render: () => null })
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', name: 'home', component: NoView },
+  { path: '/recipe/:id(\\d+)', name: 'recipe', component: NoView },
+  // any other address goes to the home page
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+]
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  routes: [],
+  routes,
+  // new page: start at the top. Back / forward button: return to where the user was.
+  scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },
 })
 
 export default router
