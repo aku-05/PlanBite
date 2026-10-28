@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from './lib/supabase'
 import HeroSection from '@/components/HeroSection.vue'
@@ -13,6 +13,7 @@ import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
+import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 
 // Anyone who opens localhost:5173/admin sees the admin login instead of the public site
@@ -83,6 +84,20 @@ function toggleSelect(id: number) {
   const index = selectedIds.value.indexOf(id)
   if (index === -1) selectedIds.value.push(id)
   else selectedIds.value.splice(index, 1)
+}
+
+// Nav bar links: go to the home page first if a recipe is open, then scroll to the section
+async function goToSection(section: 'search' | 'match' | 'results') {
+  if (isRecipePage.value) {
+    await router.push({ name: 'home' })
+    await nextTick()
+  }
+  if (section === 'search') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const id = section === 'match' ? 'match-filter' : 'results'
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
 }
 
 function scrollToResults() {
@@ -334,10 +349,12 @@ function readNestedNames(value: unknown, relationName: string): string[] {
   <AdminPage v-if="isAdminPage" />
 
   <template v-else>
+    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome" @goto="goToSection" />
+
     <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
     <div class="main-layout">
-      <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+      <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
         :equipment="equipmentOptions" @find-matches="findMatches" />
 
       <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
