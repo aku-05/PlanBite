@@ -2,7 +2,6 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from './lib/supabase'
-import NavBar from '@/components/NavBar.vue'
 import HeroSection from '@/components/HeroSection.vue'
 import MatchFilter, {
   type Ingredients,
@@ -14,6 +13,10 @@ import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
+import AdminPage from '@/components/AdminPage.vue'
+
+// Anyone who opens localhost:5173/admin sees the admin login instead of the public site
+const isAdminPage = window.location.pathname.startsWith('/admin')
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -328,55 +331,57 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 </script>
 
 <template>
-  <NavBar :selected-count="selectedIds.length" @home="goHome" />
+  <AdminPage v-if="isAdminPage" />
 
-  <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
+  <template v-else>
+    <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
-  <div class="main-layout">
-    <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
-      :equipment="equipmentOptions" @find-matches="findMatches" />
+    <div class="main-layout">
+      <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+        :equipment="equipmentOptions" @find-matches="findMatches" />
 
-    <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
-      :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
-      :rating-stats="ratingStats[viewedRecipe.id]" @toggle-select="toggleSelect" @rated="loadRatingStats"
-      @back="goBack" />
+      <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
+        :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
+        :rating-stats="ratingStats[viewedRecipe.id]" @toggle-select="toggleSelect" @rated="loadRatingStats"
+        @back="goBack" />
 
-    <!-- opened by address (/recipe/12) before the recipes arrived, or the id does not exist -->
-    <p v-else-if="isRecipePage" class="recipes-subtitle" style="grid-column: 1 / -1" role="status">
-      <template v-if="!recipesLoaded">Loading recipe...</template>
-      <template v-else>
-        We could not find this recipe.
-        <button type="button" class="retry-button" @click="goHome">Back to all recipes</button>
-      </template>
-    </p>
-
-    <section v-show="!isRecipePage">
-      <h2 id="results" class="recipes-title">
-        {{ hasActiveFilters ? 'Your best matches' : 'Start with something delicious' }}
-      </h2>
-      <p class="recipes-subtitle">
-        {{
-          hasActiveFilters
-            ? 'Ranked from the best match to the lowest.'
-            : 'Seasonal ideas while you build your ingredient match.'
-        }}
+      <!-- opened by address (/recipe/12) before the recipes arrived, or the id does not exist -->
+      <p v-else-if="isRecipePage" class="recipes-subtitle" style="grid-column: 1 / -1" role="status">
+        <template v-if="!recipesLoaded">Loading recipe...</template>
+        <template v-else>
+          We could not find this recipe.
+          <button type="button" class="retry-button" @click="goHome">Back to all recipes</button>
+        </template>
       </p>
 
-      <!-- loading, error and empty states -->
-      <p v-if="isRanking" class="recipes-subtitle" role="status">Finding your best matches...</p>
-      <p v-else-if="rankError" class="recipes-subtitle recipes-error" role="alert">
-        {{ rankError }}
-        <button type="button" class="retry-button" @click="rankRecipes">Try again</button>
-      </p>
-      <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
+      <section v-show="!isRecipePage">
+        <h2 id="results" class="recipes-title">
+          {{ hasActiveFilters ? 'Your best matches' : 'Start with something delicious' }}
+        </h2>
+        <p class="recipes-subtitle">
+          {{
+            hasActiveFilters
+              ? 'Ranked from the best match to the lowest.'
+              : 'Seasonal ideas while you build your ingredient match.'
+          }}
+        </p>
 
-      <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
-        <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe"
-          :selected="selectedIds.includes(recipe.id)" :rating="ratingStats[recipe.id]" @open="viewRecipe"
-          @toggle-select="toggleSelect" />
-      </div>
-    </section>
-  </div>
+        <!-- loading, error and empty states -->
+        <p v-if="isRanking" class="recipes-subtitle" role="status">Finding your best matches...</p>
+        <p v-else-if="rankError" class="recipes-subtitle recipes-error" role="alert">
+          {{ rankError }}
+          <button type="button" class="retry-button" @click="rankRecipes">Try again</button>
+        </p>
+        <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
+
+        <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
+          <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe"
+            :selected="selectedIds.includes(recipe.id)" :rating="ratingStats[recipe.id]" @open="viewRecipe"
+            @toggle-select="toggleSelect" />
+        </div>
+      </section>
+    </div>
+  </template>
 </template>
 
 <style scoped src="./assets/styles/pages/home.css"></style>

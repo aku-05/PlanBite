@@ -156,7 +156,7 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
       <!-- the recipe -->
       <article class="detail-card">
         <div class="detail-photo">
-          <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" />
+          <img :src="recipe.image || '/images/default-recipe.svg'" :alt="recipe.title" />
           <div class="photo-pills">
             <span v-if="matchPercent != null" class="match-pill">{{ matchPercent }}% match</span>
             <span class="time-pill">{{ recipe.minutes }} min</span>

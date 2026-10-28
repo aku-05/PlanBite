@@ -31,8 +31,12 @@ function shortList(names: string[]) {
     <!-- photo + text open the details page -->
     <button type="button" class="recipe-link" @click="$emit('open', recipe.id)">
       <div class="recipe-image-wrap">
-        <img v-if="recipe.image" :src="recipe.image" :alt="recipe.title" class="recipe-image" loading="lazy" />
-        <div v-else class="recipe-image" />
+        <img
+          :src="recipe.image || '/images/default-recipe.svg'"
+          :alt="recipe.title"
+          class="recipe-image"
+          loading="lazy"
+        />
         <span v-if="recipe.matchPercent !== undefined" class="match-pill">
           {{ recipe.matchPercent }}% match
         </span>
