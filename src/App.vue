@@ -112,11 +112,27 @@ const hasActiveFilters = computed(
     activeFilters.value.mealtime !== null,
 )
 
-// Recipes shown on screen: the filtered list, narrowed by the search box (recipe names only)
+// Recipes sorted by rating. Without filters this is the whole order (best rated first, then
+// the one with more ratings). With filters the database already ranked by match %, so we only
+// use the rating to separate recipes that have the same match %. Equal ratings keep the
+// database order (sort is stable).
+const sortedRecipes = computed(() => {
+  const ratingOf = (id: number) => ratingStats.value[id]?.average ?? 0
+  const countOf = (id: number) => ratingStats.value[id]?.count ?? 0
+
+  return [...recipes.value].sort(
+    (a, b) =>
+      (b.matchPercent ?? 0) - (a.matchPercent ?? 0) ||
+      ratingOf(b.id) - ratingOf(a.id) ||
+      countOf(b.id) - countOf(a.id),
+  )
+})
+
+// Recipes shown on screen: the sorted list, narrowed by the search box (recipe names only)
 const visibleRecipes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return recipes.value
-  return recipes.value.filter((recipe) => recipe.title.toLowerCase().includes(q))
+  if (!q) return sortedRecipes.value
+  return sortedRecipes.value.filter((recipe) => recipe.title.toLowerCase().includes(q))
 })
 
 // The message shown when the list is empty, depending on why it is empty
