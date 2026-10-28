@@ -112,17 +112,11 @@ const hasActiveFilters = computed(
     activeFilters.value.mealtime !== null,
 )
 
-// Recipes shown on screen: the filtered list, narrowed by the search box
+// Recipes shown on screen: the filtered list, narrowed by the search box (recipe names only)
 const visibleRecipes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return recipes.value
-  return recipes.value.filter((recipe) => {
-    const ingredientNames = recipeFiltersById.value[recipe.id]?.ingredients ?? []
-    return (
-      recipe.title.toLowerCase().includes(q) ||
-      ingredientNames.some((name) => name.toLowerCase().includes(q))
-    )
-  })
+  return recipes.value.filter((recipe) => recipe.title.toLowerCase().includes(q))
 })
 
 // The message shown when the list is empty, depending on why it is empty
