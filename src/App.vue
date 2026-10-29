@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from './lib/supabase'
 import HeroSection from '@/components/HeroSection.vue'
@@ -13,11 +13,10 @@ import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
+import { logRecipeEvent, logSearch } from '@/lib/analytics'
 import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 
-// Anyone who opens localhost:5173/admin sees the admin login instead of the public site
-const isAdminPage = window.location.pathname.startsWith('/admin')
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -41,6 +40,17 @@ let rankTimer: ReturnType<typeof setTimeout> | undefined
 
 const route = useRoute()
 const router = useRouter()
+
+// Anyone who opens localhost:5173/admin sees the admin login instead of the public site.
+// It follows the router, so the address stays /admin when the page is refreshed.
+const isAdminPage = computed(() => route.name === 'admin')
+
+// The router needs a moment to read the address on first load. Until then we show nothing,
+// otherwise the public site would flash before the admin page on /admin.
+const routerReady = ref(false)
+router.isReady().then(() => {
+  routerReady.value = true
+})
 
 // The address decides what is shown: "/" = home page, "/recipe/12" = details of recipe 12
 const viewedId = computed(() => (route.name === 'recipe' ? Number(route.params.id) : null))
@@ -82,8 +92,12 @@ function goBack() {
 
 function toggleSelect(id: number) {
   const index = selectedIds.value.indexOf(id)
-  if (index === -1) selectedIds.value.push(id)
-  else selectedIds.value.splice(index, 1)
+  if (index === -1) {
+    selectedIds.value.push(id)
+    logRecipeEvent(id, 'select') // analytics: only when a recipe is added, not removed
+  } else {
+    selectedIds.value.splice(index, 1)
+  }
 }
 
 // Nav bar links: go to the home page first if a recipe is open, then scroll to the section
@@ -133,6 +147,38 @@ const visibleRecipes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return sortedRecipes.value
   return sortedRecipes.value.filter((recipe) => recipe.title.toLowerCase().includes(q))
+})
+
+// ---- Analytics: remember what visitors do (the admin Overview page shows it) ----
+
+// A recipe page was opened. Also runs when the page is opened from a link (/recipe/12).
+watch(
+  viewedId,
+  (id) => {
+    if (id !== null && !isAdminPage.value) logRecipeEvent(id, 'view')
+  },
+  { immediate: true },
+)
+
+// A search = the search box and/or the filters. People type and click a lot, so we wait
+// until they stop for 1.5 seconds and until the ranked results have arrived, then log once.
+let searchLogTimer: ReturnType<typeof setTimeout> | undefined
+watch([searchQuery, activeFilters, isRanking], () => {
+  clearTimeout(searchLogTimer)
+  if (isAdminPage.value || isRanking.value) return
+
+  const query = searchQuery.value.trim()
+  if (!query && !hasActiveFilters.value) return
+
+  searchLogTimer = setTimeout(() => {
+    logSearch({
+      query,
+      ingredients: activeFilters.value.ingredients,
+      equipment: activeFilters.value.equipment,
+      mealtime: activeFilters.value.mealtime,
+      resultCount: visibleRecipes.value.length, // 0 = the visitor found nothing
+    })
+  }, 1500)
 })
 
 // The message shown when the list is empty, depending on why it is empty
@@ -358,8 +404,10 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 <template>
   <AdminPage v-if="isAdminPage" />
 
-  <template v-else>
-    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome" @goto="goToSection" />
+  <!-- public site: shown once the router has read the address (avoids a flash on /admin) -->
+  <template v-else-if="routerReady">
+    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome"
+      @goto="goToSection" />
 
     <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 

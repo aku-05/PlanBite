@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { supabase } from '@/lib/supabase'
+import AdminOverview from '@/components/AdminOverview.vue'
 
 defineEmits<{ signOut: [] }>()
 
@@ -40,7 +41,7 @@ const navItems = [
   { id: 'settings', label: 'Settings' },
 ]
 
-const section = ref('recipes')
+const section = ref('overview')
 const recipes = ref<AdminRecipe[]>([])
 const mealTimes = ref<{ id: number; name: string }[]>([])
 const searchText = ref('')
@@ -298,6 +299,9 @@ async function deleteRecipe(recipe: AdminRecipe) {
       </div>
 
       <nav class="dash-tabs" aria-label="Admin tabs">
+        <button type="button" :class="{ active: section === 'overview' }" @click="section = 'overview'">
+          Overview
+        </button>
         <button type="button" :class="{ active: section === 'recipes' }" @click="section = 'recipes'">
           Recipes
         </button>
@@ -333,8 +337,11 @@ async function deleteRecipe(recipe: AdminRecipe) {
       </aside>
 
       <main class="dash-main">
+        <!-- overview section: analytics -->
+        <AdminOverview v-if="section === 'overview'" />
+
         <!-- recipes section -->
-        <template v-if="section === 'recipes'">
+        <template v-else-if="section === 'recipes'">
           <div class="dash-heading">
             <div>
               <h1>Recipe management</h1>
