@@ -8,6 +8,12 @@ const remember = ref(true)
 const loading = ref(false)
 const errorMessage = ref('')
 const signedInEmail = ref<string | null>(null)
+const needs2FA = ref(false)
+const needsEnrollment = ref(false)
+const totpCode = ref('')
+const factorId = ref('')
+const qrCodeSvg = ref('')
+const isHelpPopupOpen = ref(false)
 const emit = defineEmits<{ signedIn: [] }>()
 
 // Asks the database if the signed-in user is in the admins table
@@ -60,7 +66,14 @@ async function signIn() {
   errorMessage.value = ''
   loading.value = true
 
-  const { data, error } = await supabase.auth.signInWithPassword({
+  // Save their checkbox preference before logging in
+  if (remember.value) {
+    window.localStorage.setItem('planbite_remember', 'true')
+  } else {
+    window.localStorage.setItem('planbite_remember', 'false')
+  }
+
+  const { error } = await supabase.auth.signInWithPassword({
     email: email.value.trim(),
     password: password.value,
   })
@@ -71,22 +84,90 @@ async function signIn() {
     return
   }
 
+  // Fetch the user's 2FA factors directly
+  const factors = await supabase.auth.mfa.listFactors()
+  const totpFactor = factors.data?.totp.find((factor) => factor.status === 'verified')
+
+  if (totpFactor) {
+    // Returning user: They already have a verified 2FA set up
+    factorId.value = totpFactor.id
+    needs2FA.value = true
+    loading.value = false
+    return
+  } else {
+    // Force enrollment: For old users who never set it up, and brand new users
+    await setupEnrollment()
+    loading.value = false
+    return
+  }
+}
+
+async function setupEnrollment() {
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: 'totp',
+    issuer: 'PlanBite',
+  })
+  if (error) {
+    errorMessage.value = 'Failed to start 2FA enrollment.'
+    return
+  }
+  factorId.value = data.id
+  qrCodeSvg.value = data.totp.qr_code
+  needsEnrollment.value = true
+}
+
+async function verify2FA() {
+  loading.value = true
+  errorMessage.value = ''
+
+  const challenge = await supabase.auth.mfa.challenge({ factorId: factorId.value })
+  if (challenge.error) {
+    errorMessage.value = 'Failed to request 2FA challenge.'
+    loading.value = false
+    return
+  }
+
+  const verify = await supabase.auth.mfa.verify({
+    factorId: factorId.value,
+    challengeId: challenge.data.id,
+    code: totpCode.value,
+  })
+
+  if (verify.error) {
+    errorMessage.value = 'Invalid code. Please try again.'
+    loading.value = false
+    return
+  }
+
+  const session = await supabase.auth.getSession()
+  await completeLogin(session.data.session?.user.email)
+}
+
+async function completeLogin(userEmail: string | undefined | null) {
   if (!(await checkAdmin())) {
     await supabase.auth.signOut()
     loading.value = false
     errorMessage.value = 'This account is not an administrator.'
     return
   }
-
   loading.value = false
   password.value = ''
-  signedInEmail.value = data.user.email ?? null
+  signedInEmail.value = userEmail ?? null
   emit('signedIn')
 }
 
 async function signOut() {
   await supabase.auth.signOut()
   signedInEmail.value = null
+}
+
+// Show help alert
+function showHelp() {
+  isHelpPopupOpen.value = true
+}
+
+function closeHelp() {
+  isHelpPopupOpen.value = false
 }
 </script>
 
@@ -160,7 +241,78 @@ async function signOut() {
           <button type="button" class="admin-signout" @click="signOut">Sign out</button>
         </template>
 
-        <!-- sign in form -->
+        <!-- 2FA Enrollment (First Time Setup) -->
+        <form v-else-if="needsEnrollment" @submit.prevent="verify2FA">
+          <h2>Set up Two-Factor Authentication</h2>
+          <p class="admin-card-text">
+            Scan this QR code with your authenticator app (like Google Authenticator or Authy), then
+            enter the 6-digit code below.
+          </p>
+
+          <div style="margin: 1rem 0; display: flex; justify-content: center">
+            <img :src="qrCodeSvg" alt="2FA QR Code" class="admin-qr-code" />
+          </div>
+
+          <label class="admin-label" for="enroll-totp-code">Authentication Code</label>
+          <div class="admin-field">
+            <input
+              id="enroll-totp-code"
+              v-model="totpCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="000000"
+              required
+              @keyup.enter="verify2FA"
+            />
+          </div>
+
+          <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
+
+          <button
+            type="submit"
+            class="primary-button admin-submit"
+            :disabled="loading"
+            style="margin-top: 1.5rem"
+          >
+            {{ loading ? 'Verifying...' : 'Verify code' }}
+          </button>
+        </form>
+
+        <!-- 2FA Verification (Returning Users) -->
+        <form v-else-if="needs2FA" @submit.prevent="verify2FA">
+          <h2>Two-Factor Authentication</h2>
+          <p class="admin-card-text">
+            Enter the 6-digit code from your authenticator app to continue.
+          </p>
+
+          <label class="admin-label" for="verify-totp-code">Authentication Code</label>
+          <div class="admin-field">
+            <input
+              id="verify-totp-code"
+              v-model="totpCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="000000"
+              required
+              @keyup.enter="verify2FA"
+            />
+          </div>
+
+          <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
+
+          <button
+            type="submit"
+            class="primary-button admin-submit"
+            :disabled="loading"
+            style="margin-top: 1.5rem"
+          >
+            {{ loading ? 'Verifying...' : 'Verify code' }}
+          </button>
+        </form>
+
+        <!-- Standard sign in form -->
         <form v-else @submit.prevent="signIn">
           <h2>PlanBite admin</h2>
           <p class="admin-card-text">
@@ -216,6 +368,7 @@ async function signOut() {
               autocomplete="current-password"
               placeholder="Your password"
               required
+              @keyup.enter="signIn"
             />
           </div>
 
@@ -224,7 +377,7 @@ async function signOut() {
               <input v-model="remember" type="checkbox" />
               Remember this device
             </label>
-            <button type="button" class="admin-help">Need access help?</button>
+            <button type="button" class="admin-help" @click="showHelp">Need access help?</button>
           </div>
 
           <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
@@ -258,6 +411,14 @@ async function signOut() {
 
       <p class="admin-footer">Secure admin-only access · PlanBite</p>
     </section>
+
+    <div v-if="isHelpPopupOpen" class="help-popup-overlay">
+      <div class="help-popup-box">
+        <h3>PlanBite</h3>
+        <p>Please contact the IT department to get help.</p>
+        <button type="button" class="primary-button" @click="closeHelp">OK</button>
+      </div>
+    </div>
   </div>
 </template>
 
