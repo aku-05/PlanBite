@@ -64,7 +64,7 @@ onMounted(() => {
       </p>
 
       <form class="search-box" role="search" @submit.prevent="searchRecipes">
-        <input v-model="searchText" type="search" placeholder="Search by recipe or ingredient" />
+        <input v-model="searchText" type="search" placeholder="Search by recipe name" />
         <button class="primary-button" type="submit">Search recipes</button>
       </form>
     </div>

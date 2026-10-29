@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from './lib/supabase'
 import HeroSection from '@/components/HeroSection.vue'
@@ -13,6 +13,7 @@ import type { Filters } from '@/components/MatchFilter.vue'
 import RecipeDetail from '@/components/RecipeDetail.vue'
 import { toRankedRecipes, type RankedRow } from '@/lib/rankedRecipes'
 import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
+import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 
 // Anyone who opens localhost:5173/admin sees the admin login instead of the public site
@@ -85,6 +86,20 @@ function toggleSelect(id: number) {
   else selectedIds.value.splice(index, 1)
 }
 
+// Nav bar links: go to the home page first if a recipe is open, then scroll to the section
+async function goToSection(section: 'search' | 'match' | 'results') {
+  if (isRecipePage.value) {
+    await router.push({ name: 'home' })
+    await nextTick()
+  }
+  if (section === 'search') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const id = section === 'match' ? 'match-filter' : 'results'
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+}
+
 function scrollToResults() {
   document.getElementById('results')?.scrollIntoView({ behavior: 'smooth' })
 }
@@ -97,17 +112,27 @@ const hasActiveFilters = computed(
     activeFilters.value.mealtime !== null,
 )
 
-// Recipes shown on screen: the filtered list, narrowed by the search box
+// Recipes sorted by rating. Without filters this is the whole order (best rated first, then
+// the one with more ratings). With filters the database already ranked by match %, so we only
+// use the rating to separate recipes that have the same match %. Equal ratings keep the
+// database order (sort is stable).
+const sortedRecipes = computed(() => {
+  const ratingOf = (id: number) => ratingStats.value[id]?.average ?? 0
+  const countOf = (id: number) => ratingStats.value[id]?.count ?? 0
+
+  return [...recipes.value].sort(
+    (a, b) =>
+      (b.matchPercent ?? 0) - (a.matchPercent ?? 0) ||
+      ratingOf(b.id) - ratingOf(a.id) ||
+      countOf(b.id) - countOf(a.id),
+  )
+})
+
+// Recipes shown on screen: the sorted list, narrowed by the search box (recipe names only)
 const visibleRecipes = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return recipes.value
-  return recipes.value.filter((recipe) => {
-    const ingredientNames = recipeFiltersById.value[recipe.id]?.ingredients ?? []
-    return (
-      recipe.title.toLowerCase().includes(q) ||
-      ingredientNames.some((name) => name.toLowerCase().includes(q))
-    )
-  })
+  if (!q) return sortedRecipes.value
+  return sortedRecipes.value.filter((recipe) => recipe.title.toLowerCase().includes(q))
 })
 
 // The message shown when the list is empty, depending on why it is empty
@@ -334,10 +359,12 @@ function readNestedNames(value: unknown, relationName: string): string[] {
   <AdminPage v-if="isAdminPage" />
 
   <template v-else>
+    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome" @goto="goToSection" />
+
     <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
     <div class="main-layout">
-      <MatchFilter v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+      <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
         :equipment="equipmentOptions" @find-matches="findMatches" />
 
       <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
