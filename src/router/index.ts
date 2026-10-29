@@ -8,6 +8,9 @@ const NoView = defineComponent({ render: () => null })
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: NoView },
   { path: '/recipe/:id(\\d+)', name: 'recipe', component: NoView },
+  // the admin area: AdminPage draws it (App.vue shows it when the address starts with /admin)
+  { path: '/admin', name: 'admin', component: NoView },
+  { path: '/admin/:pathMatch(.*)*', redirect: '/admin' },
   // any other address goes to the home page
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
