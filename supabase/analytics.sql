@@ -157,6 +157,40 @@ begin
       from ratings group by recipe_id
     ) ra on ra.recipe_id = r.id
   ),
+  -- ONE pass over each big table for all the headline numbers (this period + the one before)
+  ev as (
+    select count(*) filter (where event_type = 'view'   and created_at >= v_start) as views,
+           count(*) filter (where event_type = 'view'   and created_at <  v_start) as views_prev,
+           count(*) filter (where event_type = 'select' and created_at >= v_start) as selects,
+           count(*) filter (where event_type = 'select' and created_at <  v_start) as selects_prev
+    from recipe_events where created_at >= v_prev_start
+  ),
+  se as (
+    select count(*) filter (where created_at >= v_start)                          as total,
+           count(*) filter (where created_at >= v_start and result_count = 0)     as zero,
+           count(*) filter (where created_at <  v_start)                          as prev
+    from search_events where created_at >= v_prev_start
+  ),
+  -- recipes with missing information (issues) or no audience yet (engagement)
+  na as (
+    select * from (
+      select r.id, r.name,
+        array_remove(array[
+          case when r.image_url is null or btrim(r.image_url) = '' then 'No photo' end,
+          case when r.calories is null or r.protein_g is null or r.carbs_g is null or r.fat_g is null
+                    or r.sodium_mg is null then 'Missing nutrition' end,
+          case when r.instructions is null or btrim(r.instructions) = '' then 'No method' end,
+          case when not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id)
+                    then 'No ingredients linked' end
+        ], null) as issues,
+        array_remove(array[
+          case when rs.rating_count = 0 then 'Not rated yet' end,
+          case when r.view_count = 0 then 'Never viewed' end
+        ], null) as engagement
+      from recipes r join rs on rs.id = r.id
+    ) x
+    where cardinality(x.issues) > 0 or cardinality(x.engagement) > 0
+  ),
   -- the last v_days days, one row per day
   days as (
     select (v_today - (v_days - 1) + i) as d from generate_series(0, v_days - 1) as i
@@ -169,12 +203,12 @@ begin
     'kpis', jsonb_build_object(
       'total_recipes',       (select count(*) from recipes),
       'recipes_added',       (select count(*) from recipes where created_at >= v_start),
-      'views',               (select count(*) from recipe_events where event_type = 'view'   and created_at >= v_start),
-      'views_prev',          (select count(*) from recipe_events where event_type = 'view'   and created_at >= v_prev_start and created_at < v_start),
-      'selects',             (select count(*) from recipe_events where event_type = 'select' and created_at >= v_start),
-      'selects_prev',        (select count(*) from recipe_events where event_type = 'select' and created_at >= v_prev_start and created_at < v_start),
-      'searches',            (select count(*) from search_events where created_at >= v_start),
-      'searches_prev',       (select count(*) from search_events where created_at >= v_prev_start and created_at < v_start),
+      'views',               (select views from ev),
+      'views_prev',          (select views_prev from ev),
+      'selects',             (select selects from ev),
+      'selects_prev',        (select selects_prev from ev),
+      'searches',            (select total from se),
+      'searches_prev',       (select prev from se),
       'ratings',             (select count(*) from ratings where created_at >= v_start),
       'ratings_prev',        (select count(*) from ratings where created_at >= v_prev_start and created_at < v_start),
       'ratings_total',       (select count(*) from ratings),
@@ -243,34 +277,25 @@ begin
       from (select id, name, views, avg_rating, rating_count from rs
             where rating_count >= v_min and avg_rating < 3.5 order by views desc, name limit 5) t
     ),
+    -- only the 40 most viewed rated recipes: more dots would overlap and be unreadable
     'scatter', (
-      select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'views', views,
-                                                   'avg_rating', avg_rating, 'rating_count', rating_count)
-                               order by name), '[]'::jsonb)
-      from rs where rating_count > 0
+      select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'views', t.views,
+                                                   'avg_rating', t.avg_rating, 'rating_count', t.rating_count)
+                               order by t.views desc, t.name), '[]'::jsonb)
+      from (select id, name, views, avg_rating, rating_count from rs
+            where rating_count > 0 order by views desc, name limit 40) t
     ),
+    'scatter_total', (select count(*) from rs where rating_count > 0),
 
     -- ---------------- recipes that need attention ----------------
+    -- Only the 10 worst are listed; the totals tell the admin how many there really are.
     'needs_attention', (
       select coalesce(jsonb_agg(to_jsonb(t) order by cardinality(t.issues) desc, cardinality(t.engagement) desc, t.name), '[]'::jsonb)
-      from (
-        select r.id, r.name,
-          array_remove(array[
-            case when r.image_url is null or btrim(r.image_url) = '' then 'No photo' end,
-            case when r.calories is null or r.protein_g is null or r.carbs_g is null or r.fat_g is null
-                      or r.sodium_mg is null then 'Missing nutrition' end,
-            case when r.instructions is null or btrim(r.instructions) = '' then 'No method' end,
-            case when not exists (select 1 from recipe_ingredients ri where ri.recipe_id = r.id)
-                      then 'No ingredients linked' end
-          ], null) as issues,
-          array_remove(array[
-            case when rs.rating_count = 0 then 'Not rated yet' end,
-            case when r.view_count = 0 then 'Never viewed' end
-          ], null) as engagement
-        from recipes r join rs on rs.id = r.id
-      ) t
-      where cardinality(t.issues) > 0 or cardinality(t.engagement) > 0
+      from (select * from na
+            order by cardinality(issues) desc, cardinality(engagement) desc, name limit 10) t
     ),
+    'needs_attention_total',   (select count(*) from na),
+    'needs_attention_content', (select count(*) from na where cardinality(issues) > 0),
 
     -- ---------------- suggestions pipeline ----------------
     'suggestions', jsonb_build_object(
@@ -369,8 +394,8 @@ begin
 
     -- ---------------- search insights (this period) ----------------
     'searches', jsonb_build_object(
-      'total', (select count(*) from search_events where created_at >= v_start),
-      'zero_results', (select count(*) from search_events where created_at >= v_start and result_count = 0),
+      'total', (select total from se),
+      'zero_results', (select zero from se),
       'top_queries', (
         select coalesce(jsonb_agg(jsonb_build_object('name', t.name, 'count', t.n) order by t.n desc, t.name), '[]'::jsonb)
         from (select lower(query) as name, count(*)::integer as n from search_events
