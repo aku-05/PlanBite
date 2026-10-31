@@ -44,19 +44,24 @@
   font-weight: 800;
 }
 
-.admin-intro-text {
-  max-width: 380px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: #b9c2bd;
-}
-
-.admin-photo {
+.admin-animation {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #1d2b23 url('/images/cooking_recipe_picture.png') center / cover;
   border-radius: var(--radius-lg);
+}
+
+.admin-animation video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+}
+
+.admin-animation-button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
 }
 
 /* form side on the right */
@@ -234,4 +239,38 @@
   padding: 4px;
   background: #ffffff;
   border-radius: var(--radius-sm);
+}
+
+.help-popup-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.help-popup-box {
+  background-color: white;
+  padding: 2rem;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  max-width: 400px;
+  width: 90%;
+  text-align: center;
+}
+
+.help-popup-box h3 {
+  margin-top: 0;
+  margin-bottom: 1rem;
+  color: #111827;
+}
+
+.help-popup-box p {
+  margin-bottom: 1.5rem;
+  color: #4b5563;
 }
