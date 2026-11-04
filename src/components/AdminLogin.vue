@@ -8,11 +8,6 @@ const remember = ref(true)
 const loading = ref(false)
 const errorMessage = ref('')
 const signedInEmail = ref<string | null>(null)
-const needs2FA = ref(false)
-const needsEnrollment = ref(false)
-const totpCode = ref('')
-const factorId = ref('')
-const qrCodeSvg = ref('')
 const isHelpPopupOpen = ref(false)
 const emit = defineEmits<{ signedIn: [] }>()
 
@@ -84,63 +79,7 @@ async function signIn() {
     return
   }
 
-  // Fetch the user's 2FA factors directly
-  const factors = await supabase.auth.mfa.listFactors()
-  const totpFactor = factors.data?.totp.find((factor) => factor.status === 'verified')
-
-  if (totpFactor) {
-    // Returning user: They already have a verified 2FA set up
-    factorId.value = totpFactor.id
-    needs2FA.value = true
-    loading.value = false
-    return
-  } else {
-    // Force enrollment: For old users who never set it up, and brand new users
-    await setupEnrollment()
-    loading.value = false
-    return
-  }
-}
-
-async function setupEnrollment() {
-  const { data, error } = await supabase.auth.mfa.enroll({
-    factorType: 'totp',
-    issuer: 'PlanBite',
-  })
-  if (error) {
-    errorMessage.value = 'Failed to start 2FA enrollment.'
-    return
-  }
-  factorId.value = data.id
-  qrCodeSvg.value = data.totp.qr_code
-  needsEnrollment.value = true
-}
-
-async function verify2FA() {
-  loading.value = true
-  errorMessage.value = ''
-
-  const challenge = await supabase.auth.mfa.challenge({ factorId: factorId.value })
-  if (challenge.error) {
-    errorMessage.value = 'Failed to request 2FA challenge.'
-    loading.value = false
-    return
-  }
-
-  const verify = await supabase.auth.mfa.verify({
-    factorId: factorId.value,
-    challengeId: challenge.data.id,
-    code: totpCode.value,
-  })
-
-  if (verify.error) {
-    errorMessage.value = 'Invalid code. Please try again.'
-    loading.value = false
-    return
-  }
-
-  const session = await supabase.auth.getSession()
-  await completeLogin(session.data.session?.user.email)
+  await completeLogin(email.value.trim())
 }
 
 async function completeLogin(userEmail: string | undefined | null) {
@@ -241,79 +180,8 @@ function closeHelp() {
           <button type="button" class="admin-signout" @click="signOut">Sign out</button>
         </template>
 
-        <!-- 2FA Enrollment (First Time Setup) -->
-        <form v-else-if="needsEnrollment" @submit.prevent="verify2FA">
-          <h2>Set up Two-Factor Authentication</h2>
-          <p class="admin-card-text">
-            Scan this QR code with your authenticator app (like Google Authenticator or Authy), then
-            enter the 6-digit code below.
-          </p>
-
-          <div style="margin: 1rem 0; display: flex; justify-content: center">
-            <img :src="qrCodeSvg" alt="2FA QR Code" class="admin-qr-code" />
-          </div>
-
-          <label class="admin-label" for="enroll-totp-code">Authentication Code</label>
-          <div class="admin-field">
-            <input
-              id="enroll-totp-code"
-              v-model="totpCode"
-              type="text"
-              inputmode="numeric"
-              maxlength="6"
-              placeholder="000000"
-              required
-              @keyup.enter="verify2FA"
-            />
-          </div>
-
-          <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
-
-          <button
-            type="submit"
-            class="primary-button admin-submit"
-            :disabled="loading"
-            style="margin-top: 1.5rem"
-          >
-            {{ loading ? 'Verifying...' : 'Verify code' }}
-          </button>
-        </form>
-
-        <!-- 2FA Verification (Returning Users) -->
-        <form v-else-if="needs2FA" @submit.prevent="verify2FA">
-          <h2>Two-Factor Authentication</h2>
-          <p class="admin-card-text">
-            Enter the 6-digit code from your authenticator app to continue.
-          </p>
-
-          <label class="admin-label" for="verify-totp-code">Authentication Code</label>
-          <div class="admin-field">
-            <input
-              id="verify-totp-code"
-              v-model="totpCode"
-              type="text"
-              inputmode="numeric"
-              maxlength="6"
-              placeholder="000000"
-              required
-              @keyup.enter="verify2FA"
-            />
-          </div>
-
-          <p v-if="errorMessage" class="admin-error" role="alert">{{ errorMessage }}</p>
-
-          <button
-            type="submit"
-            class="primary-button admin-submit"
-            :disabled="loading"
-            style="margin-top: 1.5rem"
-          >
-            {{ loading ? 'Verifying...' : 'Verify code' }}
-          </button>
-        </form>
-
         <!-- Standard sign in form -->
-        <form v-else @submit.prevent="signIn">
+        <form @submit.prevent="signIn">
           <h2>PlanBite admin</h2>
           <p class="admin-card-text">
             Sign in with your existing administrator credentials to manage recipes and suggestions.
