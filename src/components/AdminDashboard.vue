@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
+import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
 
 defineEmits<{ signOut: [] }>()
 
@@ -44,6 +45,28 @@ const navItems = [
 const section = ref('overview')
 const recipes = ref<AdminRecipe[]>([])
 const mealTimes = ref<{ id: number; name: string }[]>([])
+const equipmentList = ref<{ id: number; name: string }[]>([])
+const pickedEquipment = ref<number[]>([])
+
+type IngredientOption = { id: number; name: string; category: string }
+const ingredientOptions = ref<IngredientOption[]>([])
+const allUnits = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
+const chosenIngredientId = ref<number | null>(null)
+const chosenQuantity = ref<number | null>(null)
+const chosenUnit = ref('g')
+const recipeIngredients = ref<{ ingredientId: number; name: string; quantity: number; unit: string }[]>([])
+
+// Only the units that make sense for the chosen ingredient (no "5 tbsp of bread")
+const units = computed(() => {
+  const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
+  return (option && ingredientUnits[option.name]) || allUnits
+})
+
+// When an ingredient is picked, switch to its most natural unit
+watch(chosenIngredientId, () => {
+  chosenUnit.value = units.value[0] ?? 'g'
+})
+
 const searchText = ref('')
 const loading = ref(true)
 const message = ref('')
@@ -82,6 +105,27 @@ function emptyForm(): RecipeForm {
 }
 
 const form = ref<RecipeForm>(emptyForm())
+
+// method steps: one box per step
+const steps = ref<string[]>([''])
+
+function addStep() {
+  steps.value.push('')
+}
+
+function removeStep(index: number) {
+  steps.value.splice(index, 1)
+  if (!steps.value.length) steps.value.push('')
+}
+
+// ["Boil water", "Add pasta"] -> "1. Boil water\n2. Add pasta" (same format as the seed recipes)
+function stepsToText() {
+  return steps.value
+    .map((step) => step.trim())
+    .filter(Boolean)
+    .map((step, index) => `${index + 1}. ${step}`)
+    .join('\n')
+}
 
 // Empty number boxes give '' , the database wants null
 function toNumber(value: unknown): number | null {
@@ -128,6 +172,117 @@ async function loadMealTimes() {
   mealTimes.value = data ?? []
 }
 
+async function loadEquipment() {
+  const { data } = await supabase.from('equipment').select('id, name').order('name')
+  equipmentList.value = data ?? []
+}
+
+async function loadIngredients() {
+  const { data } = await supabase
+    .from('ingredients')
+    .select('id, name, ingredient_categories(name)')
+    .order('name')
+
+  ingredientOptions.value = (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    category: nameOf(row.ingredient_categories) || 'Other',
+  }))
+}
+
+// ingredients grouped by category, for the dropdown
+const ingredientGroups = computed(() => {
+  const groups: Record<string, IngredientOption[]> = {}
+  for (const item of ingredientOptions.value) {
+    ;(groups[item.category] ??= []).push(item)
+  }
+  return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b))
+})
+
+function addIngredient() {
+  const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
+
+  if (!option || !chosenQuantity.value || chosenQuantity.value <= 0) {
+    message.value = 'Choose an ingredient and a quantity.'
+    return
+  }
+  if (recipeIngredients.value.some((item) => item.ingredientId === option.id)) {
+    message.value = `${option.name} is already added.`
+    return
+  }
+
+  message.value = ''
+  recipeIngredients.value.push({
+    ingredientId: option.id,
+    name: option.name,
+    quantity: chosenQuantity.value,
+    unit: chosenUnit.value,
+  })
+  chosenIngredientId.value = null
+  chosenQuantity.value = null
+}
+
+function removeIngredient(index: number) {
+  recipeIngredients.value.splice(index, 1)
+}
+
+// Turn "1 cup", "2 tbsp", "1 whole"... into grams. Gives null if we can't tell.
+function toGrams(item: { name: string; quantity: number; unit: string }): number | null {
+  const info = ingredientNutrition[item.name]
+  if (!info) return null
+
+  if (item.unit === 'g') return item.quantity
+  if (item.unit === 'whole') return info.gramsPerWhole ? item.quantity * info.gramsPerWhole : null
+
+  // cup, tbsp, tsp and ml all start from grams per cup (1 cup = 250 ml)
+  if (!info.gramsPerCup) return null
+  if (item.unit === 'cup') return item.quantity * info.gramsPerCup
+  if (item.unit === 'tbsp') return (item.quantity * info.gramsPerCup * 15) / 250
+  if (item.unit === 'tsp') return (item.quantity * info.gramsPerCup * 5) / 250
+  if (item.unit === 'ml') return (item.quantity * info.gramsPerCup) / 250
+  return null
+}
+
+function roundOne(value: number) {
+  return Math.round(value * 10) / 10
+}
+
+// Nutrition per serving, added up from the ingredients and updated live
+const nutrition = computed(() => {
+  const total = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 0, saturatedFat: 0, transFat: 0 }
+  const skipped: string[] = []
+
+  for (const item of recipeIngredients.value) {
+    const info = ingredientNutrition[item.name]
+    const grams = toGrams(item)
+    if (!info || grams === null) {
+      skipped.push(item.name)
+      continue
+    }
+    const factor = grams / 100
+    total.calories += info.calories * factor
+    total.protein += info.protein * factor
+    total.carbs += info.carbs * factor
+    total.fat += info.fat * factor
+    total.sodium += info.sodium * factor
+    total.saturatedFat += info.saturatedFat * factor
+    total.transFat += info.transFat * factor
+  }
+
+  const servings = form.value.servings && form.value.servings > 0 ? form.value.servings : 1
+
+  return {
+    calories: Math.round(total.calories / servings),
+    protein: roundOne(total.protein / servings),
+    carbs: roundOne(total.carbs / servings),
+    fat: roundOne(total.fat / servings),
+    sodium: Math.round(total.sodium / servings),
+    saturatedFat: roundOne(total.saturatedFat / servings),
+    transFat: roundOne(total.transFat / servings),
+    skipped,
+  }
+})
+
 async function loadStats() {
   const pending = await supabase
     .from('recipe_suggestions')
@@ -146,6 +301,8 @@ async function loadStats() {
 onMounted(() => {
   loadRecipes()
   loadMealTimes()
+  loadEquipment()
+  loadIngredients()
   loadStats()
 })
 
@@ -210,6 +367,9 @@ function startNew() {
   message.value = ''
   justSaved.value = false
   form.value = emptyForm()
+  steps.value = ['']
+  pickedEquipment.value = []
+  recipeIngredients.value = []
   clearImage()
   panelOpen.value = true
 }
@@ -243,22 +403,24 @@ async function createRecipe() {
     }
   }
 
-  const { error } = await supabase.from('recipes').insert({
+// nutrition comes from the ingredients (empty if there are no ingredients)
+const calculated = recipeIngredients.value.length ? nutrition.value : null
+const { data: created, error } = await supabase.from('recipes').insert({
     name: form.value.name.trim(),
     description: form.value.description.trim() || null,
-    instructions: form.value.instructions.trim() || null,
+    instructions: stepsToText() || null,
     servings: toNumber(form.value.servings),
     prep_minutes: toNumber(form.value.prepMinutes),
     meal_time_id: toNumber(form.value.mealTimeId),
     image_url: imageUrl,
-    calories: toNumber(form.value.calories),
-    protein_g: toNumber(form.value.protein),
-    carbs_g: toNumber(form.value.carbs),
-    fat_g: toNumber(form.value.fat),
-    sodium_mg: toNumber(form.value.sodium),
-    saturated_fat_g: toNumber(form.value.saturatedFat),
-    trans_fat_g: toNumber(form.value.transFat),
-  })
+    calories: calculated?.calories ?? null,
+    protein_g: calculated?.protein ?? null,
+    carbs_g: calculated?.carbs ?? null,
+    fat_g: calculated?.fat ?? null,
+    sodium_mg: calculated?.sodium ?? null,
+    saturated_fat_g: calculated?.saturatedFat ?? null,
+    trans_fat_g: calculated?.transFat ?? null,
+  }).select('id').single()
 
   saving.value = false
 
@@ -267,8 +429,39 @@ async function createRecipe() {
     return
   }
 
+  // link the chosen equipment to the new recipe
+  if (created && pickedEquipment.value.length) {
+    const { error: equipmentError } = await supabase.from('recipe_equipment').insert(
+      pickedEquipment.value.map((equipmentId) => ({
+        recipe_id: created.id,
+        equipment_id: equipmentId,
+      })),
+    )
+    if (equipmentError) {
+      message.value = 'Recipe saved, but the equipment was not: ' + equipmentError.message
+    }
+  }
+
+  // link the ingredients to the new recipe
+  if (created && recipeIngredients.value.length) {
+    const { error: ingredientError } = await supabase.from('recipe_ingredients').insert(
+      recipeIngredients.value.map((item) => ({
+        recipe_id: created.id,
+        ingredient_id: item.ingredientId,
+        quantity: item.quantity,
+        unit: item.unit,
+      })),
+    )
+    if (ingredientError) {
+      message.value = 'Recipe saved, but the ingredients were not: ' + ingredientError.message
+    }
+  }
+
   // ready for the next recipe
   form.value = emptyForm()
+  steps.value = ['']
+  pickedEquipment.value = []
+  recipeIngredients.value = []
   clearImage()
   justSaved.value = true
   await loadRecipes()
@@ -456,6 +649,35 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   </div>
                 </div>
 
+                <p class="field-label">Ingredients</p>
+                <div class="ingredient-add">
+                  <select v-model="chosenIngredientId" class="field ingredient-select">
+                    <option :value="null">Choose an ingredient...</option>
+                    <optgroup v-for="[category, items] in ingredientGroups" :key="category" :label="category">
+                      <option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option>
+                    </optgroup>
+                  </select>
+                  <input v-model.number="chosenQuantity" class="field" type="number" min="0" step="any" placeholder="Quantity" />
+                  <select v-model="chosenUnit" class="field">
+                    <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
+                  </select>
+                  <button type="button" class="cancel-button" @click="addIngredient">+ Add</button>
+                </div>
+                <ul v-if="recipeIngredients.length" class="ingredient-added">
+                  <li v-for="(item, index) in recipeIngredients" :key="item.ingredientId">
+                    <span>{{ item.quantity }} {{ item.unit }} {{ item.name }}</span>
+                    <button type="button" class="step-remove" aria-label="Remove ingredient" @click="removeIngredient(index)">×</button>
+                  </li>
+                </ul>
+
+                <p class="field-label">Equipment</p>
+                <div class="check-grid">
+                  <label v-for="item in equipmentList" :key="item.id" class="check-item">
+                    <input v-model="pickedEquipment" type="checkbox" :value="item.id" />
+                    {{ item.name }}
+                  </label>
+                </div>
+
                 <label class="field-label" for="recipe-image">Photo</label>
                 <input
                   id="recipe-image"
@@ -474,19 +696,27 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   <span v-else class="photo-hint">Default picture</span>
                 </div>
 
-                <label class="field-label" for="recipe-method">Method (one step per line)</label>
-                <textarea id="recipe-method" v-model="form.instructions" class="field" rows="6" />
+                <p class="field-label">Method</p>
+                <div v-for="(step, index) in steps" :key="index" class="step-row">
+                  <span class="step-number">{{ index + 1 }}</span>
+                  <input v-model="steps[index]" class="field" type="text" placeholder="Describe this step" />
+                  <button type="button" class="step-remove" aria-label="Remove step" @click="removeStep(index)">×</button>
+                </div>
+                <button type="button" class="cancel-button add-step" @click="addStep">+ Add step</button>
 
                 <p class="field-label">Nutrition per serving</p>
                 <div class="nutrition-grid">
-                  <label>Calories<input v-model.number="form.calories" class="field" type="number" min="0" /></label>
-                  <label>Protein (g)<input v-model.number="form.protein" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Carbs (g)<input v-model.number="form.carbs" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Fat (g)<input v-model.number="form.fat" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Sodium (mg)<input v-model.number="form.sodium" class="field" type="number" min="0" /></label>
-                  <label>Sat. fat (g)<input v-model.number="form.saturatedFat" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Trans fat (g)<input v-model.number="form.transFat" class="field" type="number" min="0" step="0.1" /></label>
+                  <label>Calories<input class="field" :value="nutrition.calories" readonly /></label>
+                  <label>Protein (g)<input class="field" :value="nutrition.protein" readonly /></label>
+                  <label>Carbs (g)<input class="field" :value="nutrition.carbs" readonly /></label>
+                  <label>Fat (g)<input class="field" :value="nutrition.fat" readonly /></label>
+                  <label>Sodium (mg)<input class="field" :value="nutrition.sodium" readonly /></label>
+                  <label>Sat. fat (g)<input class="field" :value="nutrition.saturatedFat" readonly /></label>
+                  <label>Trans fat (g)<input class="field" :value="nutrition.transFat" readonly /></label>
                 </div>
+                <p v-if="nutrition.skipped.length" class="photo-hint">
+                  Not counted (no data for that unit): {{ nutrition.skipped.join(', ') }}
+                </p>
 
                 <div class="edit-actions">
                   <button type="button" class="cancel-button" @click="closePanel">Close</button>
