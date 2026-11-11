@@ -495,50 +495,61 @@ async function saveIngredient() {
         </select>
 
         <!-- nutrition: required for a new ingredient -->
-        <label class="field-label">
-          Nutrition (per 100 g){{ editingId === null ? ' - required' : '' }}
-        </label>
-        <p v-if="editingId !== null" class="library-empty">
-          Current source: {{ editingSource }}. Leave this section alone to keep it.
-        </p>
-
-        <template v-if="!noCnfMatch">
-          <button type="button" class="cancel-button" :disabled="searching" @click="searchCnf">
-            {{ searching ? 'Searching...' : 'Search the Canadian Nutrient File' }}
-          </button>
-
-          <div v-if="matches.length" style="margin: 10px 0">
-            <label v-for="m in matches" :key="m.food_code" style="display: block">
-              <input v-model="chosenCode" type="radio" name="cnf-food" :value="m.food_code" />
-              {{ m.description }}
-            </label>
-            <input v-model="measureHint" class="field" type="text"
-              placeholder="Measure hint for cups/spoons, e.g. 125ml (optional)" />
-            <input v-model="wholeMeasure" class="field" type="text"
-              placeholder="One-piece measure, e.g. 1 medium (optional)" />
+        <div class="nutrition-box">
+          <div class="nutrition-head">
+            <span class="nutrition-title">Nutrition <small>per 100 g</small></span>
+            <span v-if="editingId === null" class="required-pill">Required</span>
+            <span v-else class="source-pill" :title="editingSource">{{ editingSource }}</span>
           </div>
-          <p v-else-if="searched" class="library-empty">
-            No CNF foods matched. Try another word, or enter the values yourself below.
+          <p v-if="editingId !== null" class="nutrition-hint">
+            Leave this section alone to keep the current data.
           </p>
-        </template>
 
-        <label style="display: block; margin: 12px 0">
-          <input v-model="noCnfMatch" type="checkbox" @change="onToggleManual" />
-          No CNF match, I'll enter the values myself
-        </label>
+          <template v-if="!noCnfMatch">
+            <button type="button" class="cancel-button search-button" :disabled="searching" @click="searchCnf">
+              {{ searching ? 'Searching...' : 'Search the Canadian Nutrient File' }}
+            </button>
 
-        <template v-if="noCnfMatch">
-          <template v-for="field in requiredManualFields" :key="field.key">
-            <label class="field-label" :for="'manual-' + field.key">{{ field.label }}</label>
-            <input :id="'manual-' + field.key" v-model="manual[field.key]" class="field" type="number" min="0"
-              step="any" />
+            <div v-if="matches.length" class="match-list" role="radiogroup" aria-label="CNF foods">
+              <label v-for="m in matches" :key="m.food_code" class="match-option"
+                :class="{ selected: chosenCode === m.food_code }">
+                <input v-model="chosenCode" type="radio" name="cnf-food" :value="m.food_code" />
+                <span>{{ m.description }}</span>
+              </label>
+            </div>
+
+            <div v-if="matches.length" class="nutrition-grid">
+              <label>
+                Cup / spoon measure
+                <input v-model="measureHint" class="field" type="text" placeholder="e.g. 125ml (optional)" />
+              </label>
+              <label>
+                One-piece measure
+                <input v-model="wholeMeasure" class="field" type="text" placeholder="e.g. 1 medium (optional)" />
+              </label>
+            </div>
+            <p v-else-if="searched" class="nutrition-hint">
+              No CNF foods matched. Try another word, or enter the values yourself.
+            </p>
           </template>
-          <template v-for="field in optionalManualFields" :key="field.key">
-            <label class="field-label" :for="'manual-' + field.key">{{ field.label }}</label>
-            <input :id="'manual-' + field.key" v-model="manual[field.key]" class="field" type="number" min="0"
-              step="any" placeholder="optional" />
-          </template>
-        </template>
+
+          <label class="toggle-row">
+            <input v-model="noCnfMatch" type="checkbox" @change="onToggleManual" />
+            <span>No CNF match, I'll enter the values myself</span>
+          </label>
+
+          <div v-if="noCnfMatch" class="nutrition-grid">
+            <label v-for="field in requiredManualFields" :key="field.key">
+              {{ field.label }}
+              <input v-model="manual[field.key]" class="field" type="number" min="0" step="any" />
+            </label>
+            <label v-for="field in optionalManualFields" :key="field.key" class="span-2">
+              {{ field.label }}
+              <input v-model="manual[field.key]" class="field" type="number" min="0" step="any"
+                placeholder="optional" />
+            </label>
+          </div>
+        </div>
 
         <div class="edit-actions">
           <button type="button" class="cancel-button" @click="closePanel">Close</button>
