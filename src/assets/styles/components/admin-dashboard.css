@@ -519,3 +519,11 @@ textarea.field {
   font-size: 12px;
   border-bottom: 1px solid var(--color-border);
 }
+
+.library-table tbody tr {
+  cursor: pointer;
+}
+
+.library-table tbody tr:hover {
+  background: rgba(0, 0, 0, 0.04);
+}

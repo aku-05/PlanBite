@@ -81,6 +81,12 @@ const panelOpen = ref(false)
 const saving = ref(false)
 const justSaved = ref(false)
 
+// which recipe is being edited (null = creating a new one)
+const editingId = ref<number | null>(null)
+
+// remembers the ingredients + servings as loaded, to see if they changed
+const loadedKey = ref('')
+
 // photo chosen from the computer
 const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
@@ -125,6 +131,23 @@ function stepsToText() {
     .filter(Boolean)
     .map((step, index) => `${index + 1}. ${step}`)
     .join('\n')
+}
+
+// "1. Boil water\n2. Add pasta" -> ["Boil water", "Add pasta"]
+function textToSteps(text: string | null): string[] {
+  const lines = (text ?? '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*\d+[.)]\s*/, '').trim())
+    .filter(Boolean)
+  return lines.length ? lines : ['']
+}
+
+// a short text that describes the ingredients and servings right now
+function ingredientsKey() {
+  const list = recipeIngredients.value
+    .map((item) => `${item.ingredientId}:${item.quantity}:${item.unit}`)
+    .sort()
+  return list.join('|') + '#' + toNumber(form.value.servings)
 }
 
 // Empty number boxes give '' , the database wants null
@@ -366,6 +389,7 @@ async function uploadImage(file: File, recipeName: string): Promise<string | nul
 function startNew() {
   message.value = ''
   justSaved.value = false
+  editingId.value = null
   form.value = emptyForm()
   steps.value = ['']
   pickedEquipment.value = []
@@ -374,14 +398,58 @@ function startNew() {
   panelOpen.value = true
 }
 
+// Open the panel with an existing recipe loaded from the database
+async function startEdit(recipe: AdminRecipe) {
+  message.value = ''
+  justSaved.value = false
+
+  const { data, error } = await supabase
+    .from('recipes')
+    .select(
+      'id, name, description, instructions, servings, prep_minutes, meal_time_id, recipe_equipment(equipment_id), recipe_ingredients(ingredient_id, quantity, unit, ingredients(name))',
+    )
+    .eq('id', recipe.id)
+    .single()
+
+  if (error || !data) {
+    message.value = 'Could not open the recipe: ' + (error?.message ?? 'not found')
+    return
+  }
+
+  form.value = {
+    ...emptyForm(),
+    name: data.name,
+    description: data.description ?? '',
+    servings: data.servings,
+    prepMinutes: data.prep_minutes,
+    mealTimeId: data.meal_time_id,
+  }
+  steps.value = textToSteps(data.instructions)
+  pickedEquipment.value = (data.recipe_equipment ?? []).map((row) => row.equipment_id)
+  recipeIngredients.value = (data.recipe_ingredients ?? []).map((row) => ({
+    ingredientId: row.ingredient_id,
+    name: nameOf(row.ingredients),
+    quantity: Number(row.quantity),
+    unit: row.unit ?? 'g',
+  }))
+  clearImage()
+  editingId.value = recipe.id
+  panelOpen.value = true
+  loadedKey.value = ingredientsKey()
+}
+
 function closePanel() {
   panelOpen.value = false
   justSaved.value = false
+  editingId.value = null
   clearImage()
 }
 
 // Save the new recipe in Supabase
 async function createRecipe() {
+
+  if (editingId.value !== null) return
+
   message.value = ''
   justSaved.value = false
 
@@ -463,6 +531,99 @@ const { data: created, error } = await supabase.from('recipes').insert({
   pickedEquipment.value = []
   recipeIngredients.value = []
   clearImage()
+  justSaved.value = true
+  await loadRecipes()
+}
+
+// The form's Save button: create a new recipe or save changes to an old one
+function saveRecipe() {
+  return editingId.value === null ? createRecipe() : updateRecipe()
+}
+
+// Save changes to an existing recipe
+async function updateRecipe() {
+  const id = editingId.value
+  if (id === null) return
+
+  message.value = ''
+  justSaved.value = false
+
+  if (!form.value.name.trim()) {
+    message.value = 'The recipe needs a name.'
+    return
+  }
+
+  saving.value = true
+
+  const changes: Record<string, unknown> = {
+    name: form.value.name.trim(),
+    description: form.value.description.trim() || null,
+    instructions: stepsToText() || null,
+    servings: toNumber(form.value.servings),
+    prep_minutes: toNumber(form.value.prepMinutes),
+    meal_time_id: toNumber(form.value.mealTimeId),
+  }
+
+  // only recalculate nutrition if the ingredients or servings changed,
+  // so the original recipes keep their saved numbers
+  if (ingredientsKey() !== loadedKey.value) {
+    const calculated = recipeIngredients.value.length ? nutrition.value : null
+    changes.calories = calculated?.calories ?? null
+    changes.protein_g = calculated?.protein ?? null
+    changes.carbs_g = calculated?.carbs ?? null
+    changes.fat_g = calculated?.fat ?? null
+    changes.sodium_mg = calculated?.sodium ?? null
+    changes.saturated_fat_g = calculated?.saturatedFat ?? null
+    changes.trans_fat_g = calculated?.transFat ?? null
+  }
+
+  const { data: updated, error } = await supabase
+    .from('recipes')
+    .update(changes)
+    .eq('id', id)
+    .select('id')
+
+  if (error || !updated?.length) {
+    saving.value = false
+    message.value = 'Could not save the changes: ' + (error?.message ?? 'nothing was updated (check that you are signed in as admin)')
+    return
+  }
+
+  let problem = ''
+
+  // replace the equipment
+  const clearEquipment = await supabase.from('recipe_equipment').delete().eq('recipe_id', id)
+  if (clearEquipment.error) problem = clearEquipment.error.message
+  if (!problem && pickedEquipment.value.length) {
+    const addEquipment = await supabase.from('recipe_equipment').insert(
+      pickedEquipment.value.map((equipmentId) => ({ recipe_id: id, equipment_id: equipmentId })),
+    )
+    if (addEquipment.error) problem = addEquipment.error.message
+  }
+
+  // replace the ingredients
+  const clearIngredients = await supabase.from('recipe_ingredients').delete().eq('recipe_id', id)
+  if (!problem && clearIngredients.error) problem = clearIngredients.error.message
+  if (!problem && recipeIngredients.value.length) {
+    const addIngredients = await supabase.from('recipe_ingredients').insert(
+      recipeIngredients.value.map((item) => ({
+        recipe_id: id,
+        ingredient_id: item.ingredientId,
+        quantity: item.quantity,
+        unit: item.unit,
+      })),
+    )
+    if (addIngredients.error) problem = addIngredients.error.message
+  }
+
+  saving.value = false
+
+  if (problem) {
+    message.value = 'The recipe was saved, but something else was not: ' + problem
+    return
+  }
+
+  loadedKey.value = ingredientsKey()
   justSaved.value = true
   await loadRecipes()
 }
@@ -593,7 +754,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="recipe in shownRecipes" :key="recipe.id">
+                  <tr v-for="recipe in shownRecipes" :key="recipe.id" @click="startEdit(recipe)">
                     <td>
                       <div class="recipe-cell">
                         <img :src="recipe.image || defaultImage" alt="" class="recipe-thumb" />
@@ -603,7 +764,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                     <td>{{ recipe.mealTime }}</td>
                     <td>{{ recipe.added }}</td>
                     <td>
-                      <button type="button" class="delete-button" @click="deleteRecipe(recipe)">
+                      <button type="button" class="delete-button" @click.stop="deleteRecipe(recipe)">
                         Delete
                       </button>
                     </td>
@@ -614,11 +775,11 @@ async function deleteRecipe(recipe: AdminRecipe) {
 
             <!-- new recipe panel -->
             <section v-if="panelOpen" class="edit-panel">
-              <form @submit.prevent="createRecipe">
+              <form @submit.prevent="saveRecipe">
                 <div class="edit-header">
                   <div>
-                    <h2>New recipe</h2>
-                    <p v-if="justSaved">Recipe created. You can add another one.</p>
+                    <h2>{{ editingId ? 'Edit recipe' : 'New recipe' }}</h2>
+                    <p v-if="justSaved">{{ editingId ? 'Changes saved.' : 'Recipe created. You can add another one.' }}</p>
                   </div>
                   <span v-if="justSaved" class="saved-pill">Saved</span>
                 </div>
@@ -718,10 +879,12 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   Not counted (no data for that unit): {{ nutrition.skipped.join(', ') }}
                 </p>
 
+                <p v-if="message" class="dash-message" role="alert">{{ message }}</p>
+
                 <div class="edit-actions">
                   <button type="button" class="cancel-button" @click="closePanel">Close</button>
                   <button type="submit" class="primary-button" :disabled="saving">
-                    {{ saving ? 'Saving...' : 'Create recipe' }}
+                    {{ saving ? 'Saving...' : editingId ? 'Save changes' : 'Create recipe' }}
                   </button>
                 </div>
               </form>
