@@ -32,8 +32,9 @@
   gap: 28px;
 }
 
-.dash-tabs button {
+.dash-tabs a {
   padding: 0;
+  text-decoration: none;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-muted);
@@ -41,7 +42,7 @@
   border: 0;
 }
 
-.dash-tabs button.active {
+.dash-tabs a.active {
   font-weight: 800;
   color: var(--color-primary-dark);
 }
@@ -79,6 +80,8 @@
 }
 
 .dash-nav-item {
+  box-sizing: border-box;
+  text-decoration: none;
   width: 100%;
   display: flex;
   justify-content: space-between;
@@ -521,7 +524,7 @@ textarea.field {
 }
 
 .library-table tbody tr {
-  cursor: pointer;
+  cursor: default;
 }
 
 .library-table tbody tr:hover {

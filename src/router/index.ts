@@ -8,9 +8,23 @@ const NoView = defineComponent({ render: () => null })
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: NoView },
   { path: '/recipe/:id(\\d+)', name: 'recipe', component: NoView },
-  // the admin area: AdminPage draws it (App.vue shows it when the address starts with /admin)
-  { path: '/admin', name: 'admin', component: NoView },
-  { path: '/admin/:pathMatch(.*)*', redirect: '/admin' },
+  // The admin area: every page has its own address, so a refresh stays on the same page.
+  // AdminPage draws it (App.vue shows it when the route has meta.admin).
+  { path: '/admin', redirect: '/admin/overview' },
+  { path: '/admin/overview', name: 'admin-overview', component: NoView, meta: { admin: true } },
+  { path: '/admin/recipes', name: 'admin-recipes', component: NoView, meta: { admin: true } },
+  { path: '/admin/recipes/new', name: 'admin-recipe-new', component: NoView, meta: { admin: true } },
+  {
+    path: '/admin/recipes/:id(\\d+)/edit',
+    name: 'admin-recipe-edit',
+    component: NoView,
+    meta: { admin: true },
+  },
+  { path: '/admin/suggestions', name: 'admin-suggestions', component: NoView, meta: { admin: true } },
+  { path: '/admin/recipe-data', name: 'admin-recipe-data', component: NoView, meta: { admin: true } },
+  { path: '/admin/settings', name: 'admin-settings', component: NoView, meta: { admin: true } },
+  // an unknown admin address goes to the overview
+  { path: '/admin/:pathMatch(.*)*', redirect: '/admin/overview' },
   // any other address goes to the home page
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

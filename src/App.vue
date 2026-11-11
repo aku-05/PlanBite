@@ -42,8 +42,8 @@ const route = useRoute()
 const router = useRouter()
 
 // Anyone who opens localhost:5173/admin sees the admin login instead of the public site.
-// It follows the router, so the address stays /admin when the page is refreshed.
-const isAdminPage = computed(() => route.name === 'admin')
+// It follows the router (every /admin/... route has meta.admin), so a refresh stays on the same page.
+const isAdminPage = computed(() => route.meta.admin === true)
 
 // The router needs a moment to read the address on first load. Until then we show nothing,
 // otherwise the public site would flash before the admin page on /admin.
@@ -406,8 +406,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 
   <!-- public site: shown once the router has read the address (avoids a flash on /admin) -->
   <template v-else-if="routerReady">
-    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome"
-      @goto="goToSection" />
+    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome" @goto="goToSection" />
 
     <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
