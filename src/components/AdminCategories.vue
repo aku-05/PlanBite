@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { supabase } from '@/lib/supabase'
 
 // tells the parent page to refresh its totals
@@ -64,13 +64,23 @@ const shownCategories = computed(() => {
   return categories.value.filter((item) => item.name.toLowerCase().includes(text))
 })
 
+const panelEl = ref<HTMLElement | null>(null)
+
+// wait for the panel to be drawn, then scroll to it and focus the name field
+async function showPanel() {
+  panelOpen.value = true
+  await nextTick()
+  panelEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById('category-name')?.focus({ preventScroll: true }) // ← change per file
+}
+
 // ADD: open an empty panel
 function startNew() {
   message.value = ''
   justSaved.value = false
   editingId.value = null
   formName.value = ''
-  panelOpen.value = true
+  showPanel()
 }
 
 // UPDATE: open the panel with an existing category
@@ -79,7 +89,7 @@ function startEdit(item: Category) {
   justSaved.value = false
   editingId.value = item.id
   formName.value = item.name
-  panelOpen.value = true
+  showPanel()
 }
 
 function closePanel() {
@@ -145,13 +155,8 @@ async function saveCategory() {
             <h2>Category library</h2>
             <p>{{ totalCount }} categories</p>
           </div>
-          <input
-            v-if="listShown"
-            v-model="searchText"
-            class="library-search"
-            type="search"
-            placeholder="Search categories"
-          />
+          <input v-if="listShown" v-model="searchText" class="library-search" type="search"
+            placeholder="Search categories" />
         </div>
 
         <template v-if="listShown">
@@ -188,7 +193,7 @@ async function saveCategory() {
       </section>
 
       <!-- add / update panel -->
-      <section v-if="panelOpen" class="edit-panel">
+      <section v-if="panelOpen" ref="panelEl" class="edit-panel">
         <form @submit.prevent="saveCategory">
           <div class="edit-header">
             <div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { supabase } from '@/lib/supabase'
 
 // tells the parent page to refresh its totals
@@ -62,13 +62,23 @@ const shownEquipment = computed(() => {
   return equipment.value.filter((item) => item.name.toLowerCase().includes(text))
 })
 
+const panelEl = ref<HTMLElement | null>(null)
+
+// wait for the panel to be drawn, then scroll to it and focus the name field
+async function showPanel() {
+  panelOpen.value = true
+  await nextTick()
+  panelEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById('category-name')?.focus({ preventScroll: true }) // ← change per file
+}
+
 // ADD: open an empty panel
 function startNew() {
   message.value = ''
   justSaved.value = false
   editingId.value = null
   formName.value = ''
-  panelOpen.value = true
+  showPanel()
 }
 
 // UPDATE: open the panel with existing equipment
@@ -77,7 +87,7 @@ function startEdit(item: Equipment) {
   justSaved.value = false
   editingId.value = item.id
   formName.value = item.name
-  panelOpen.value = true
+  showPanel()
 }
 
 function closePanel() {
@@ -143,13 +153,8 @@ async function saveEquipment() {
             <h2>Equipment library</h2>
             <p>{{ totalCount }} items</p>
           </div>
-          <input
-            v-if="listShown"
-            v-model="searchText"
-            class="library-search"
-            type="search"
-            placeholder="Search equipment"
-          />
+          <input v-if="listShown" v-model="searchText" class="library-search" type="search"
+            placeholder="Search equipment" />
         </div>
 
         <template v-if="listShown">
@@ -186,7 +191,7 @@ async function saveEquipment() {
       </section>
 
       <!-- add / update panel -->
-      <section v-if="panelOpen" class="edit-panel">
+      <section v-if="panelOpen" ref="panelEl" class="edit-panel">
         <form @submit.prevent="saveEquipment">
           <div class="edit-header">
             <div>

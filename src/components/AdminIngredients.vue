@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminEquipment from '@/components/AdminEquipment.vue'
 import AdminMealTimes from '@/components/AdminMealTimes.vue'
@@ -225,6 +225,16 @@ const shownIngredients = computed(() => {
   })
 })
 
+const panelEl = ref<HTMLElement | null>(null)
+
+// wait for the panel to be drawn, then scroll to it and focus the name field
+async function showPanel() {
+  panelOpen.value = true
+  await nextTick()
+  panelEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById('ingredient-name')?.focus({ preventScroll: true })
+}
+
 // ADD: open an empty panel
 function startNew() {
   message.value = ''
@@ -234,7 +244,7 @@ function startNew() {
   formName.value = ''
   formCategoryId.value = null
   resetNutrition()
-  panelOpen.value = true
+  showPanel()
 }
 
 // UPDATE: open the panel with an existing ingredient
@@ -246,7 +256,7 @@ function startEdit(item: Ingredient) {
   formName.value = item.name
   formCategoryId.value = item.categoryId
   resetNutrition()
-  panelOpen.value = true
+  showPanel()
 }
 
 function closePanel() {
@@ -461,7 +471,7 @@ async function saveIngredient() {
     </section>
 
     <!-- add / update panel -->
-    <section v-if="panelOpen" class="edit-panel">
+    <section v-if="panelOpen" ref="panelEl" class="edit-panel">
       <form @submit.prevent="saveIngredient">
         <div class="edit-header">
           <div>
@@ -545,3 +555,5 @@ async function saveIngredient() {
   <AdminEquipment @changed="loadTotals" />
   <AdminMealTimes @changed="loadTotals" />
 </template>
+
+<style scoped src="../assets/styles/components/admin-dashboard.css"></style>
