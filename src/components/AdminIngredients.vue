@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminEquipment from '@/components/AdminEquipment.vue'
 import AdminMealTimes from '@/components/AdminMealTimes.vue'
@@ -15,6 +15,12 @@ interface Ingredient {
   name: string
   categoryId: number | null
   categoryName: string
+  source: string // where the nutrition data came from (shown in the list)
+}
+
+interface CnfMatch {
+  food_code: number
+  description: string
 }
 
 const ingredients = ref<Ingredient[]>([])
@@ -34,10 +40,106 @@ const categoryTotal = ref(0)
 // add / update panel
 const panelOpen = ref(false)
 const editingId = ref<number | null>(null) // null = adding a new ingredient
+const editingSource = ref('')
 const formName = ref('')
 const formCategoryId = ref<number | null>(null)
 const saving = ref(false)
 const justSaved = ref(false)
+
+// ---- nutrition (Canadian Nutrient File, or typed by hand) -------------
+const matches = ref<CnfMatch[]>([])
+const searched = ref(false) // a search was run (so we can say "no results")
+const searching = ref(false)
+const chosenCode = ref<number | null>(null)
+const measureHint = ref('') // e.g. "125ml"
+const wholeMeasure = ref('') // e.g. "1 medium"
+const noCnfMatch = ref(false) // admin types the values instead
+
+// per 100 g, typed by hand (strings, because they come from inputs)
+const manual = reactive<Record<string, string | number>>({
+  calories_100g: '',
+  protein_100g: '',
+  carbs_100g: '',
+  fat_100g: '',
+  sodium_100g: '',
+  sat_fat_100g: '',
+  trans_fat_100g: '',
+  grams_per_ml: '',
+  grams_per_whole: '',
+})
+
+const requiredManualFields = [
+  { key: 'calories_100g', label: 'Calories (kcal)' },
+  { key: 'protein_100g', label: 'Protein (g)' },
+  { key: 'carbs_100g', label: 'Carbohydrates (g)' },
+  { key: 'fat_100g', label: 'Fat (g)' },
+  { key: 'sodium_100g', label: 'Sodium (mg)' },
+  { key: 'sat_fat_100g', label: 'Saturated fat (g)' },
+  { key: 'trans_fat_100g', label: 'Trans fat (g)' },
+]
+const optionalManualFields = [
+  { key: 'grams_per_ml', label: 'Grams per ml (needed for cup, tbsp, tsp, ml)' },
+  { key: 'grams_per_whole', label: 'Grams per whole item (needed for "whole")' },
+]
+
+function resetNutrition() {
+  matches.value = []
+  searched.value = false
+  chosenCode.value = null
+  measureHint.value = ''
+  wholeMeasure.value = ''
+  noCnfMatch.value = false
+  for (const key of Object.keys(manual)) manual[key] = ''
+}
+
+function onToggleManual() {
+  if (noCnfMatch.value) {
+    matches.value = []
+    searched.value = false
+    chosenCode.value = null
+  }
+}
+
+// "" or undefined -> null, otherwise a number (NaN if it is not a number)
+function toNumber(text: string | number | undefined): number | null {
+  const t = String(text ?? '').trim() // number inputs give numbers, empty ones give ''
+  return t === '' ? null : Number(t)
+}
+
+// The Edge Function explains errors in its JSON body: show that text if there is one
+async function errorText(e: unknown): Promise<string> {
+  const ctx = (e as { context?: Response }).context
+  if (ctx && typeof ctx.json === 'function') {
+    try {
+      const body = await ctx.json()
+      if (body && body.error) return String(body.error)
+    } catch {
+      // no readable body: fall through to the generic message
+    }
+  }
+  return e instanceof Error ? e.message : String(e)
+}
+
+async function searchCnf() {
+  message.value = ''
+  const query = formName.value.trim()
+  if (!query) {
+    message.value = 'Type the ingredient name first, then search.'
+    return
+  }
+  searching.value = true
+  const { data, error } = await supabase.functions.invoke('cnf-enrich', {
+    body: { action: 'search', query },
+  })
+  searching.value = false
+  if (error) {
+    message.value = 'CNF search failed: ' + (await errorText(error))
+    return
+  }
+  matches.value = data?.matches ?? []
+  chosenCode.value = null
+  searched.value = true
+}
 
 // Get the name from a Supabase relation (it can come as an object or a list)
 function nameOf(value: unknown): string {
@@ -77,7 +179,7 @@ async function loadList() {
   message.value = ''
   const { data, error } = await supabase
     .from('ingredients')
-    .select('id, name, category_id, ingredient_categories(name)')
+    .select('id, name, category_id, cnf_food_code, cnf_description, calories_100g, ingredient_categories(name)')
     .order('name')
   loading.value = false
 
@@ -91,6 +193,11 @@ async function loadList() {
     name: row.name,
     categoryId: row.category_id,
     categoryName: nameOf(row.ingredient_categories) || '—',
+    source: row.cnf_food_code
+      ? row.cnf_description || `CNF ${row.cnf_food_code}`
+      : row.calories_100g !== null
+        ? 'Manual'
+        : 'Missing',
   }))
   totalCount.value = ingredients.value.length
 }
@@ -123,8 +230,10 @@ function startNew() {
   message.value = ''
   justSaved.value = false
   editingId.value = null
+  editingSource.value = ''
   formName.value = ''
   formCategoryId.value = null
+  resetNutrition()
   panelOpen.value = true
 }
 
@@ -133,14 +242,41 @@ function startEdit(item: Ingredient) {
   message.value = ''
   justSaved.value = false
   editingId.value = item.id
+  editingSource.value = item.source
   formName.value = item.name
   formCategoryId.value = item.categoryId
+  resetNutrition()
   panelOpen.value = true
 }
 
 function closePanel() {
   panelOpen.value = false
   justSaved.value = false
+  resetNutrition()
+}
+
+// Checks the nutrition part of the form. Returns an error text, or '' if fine.
+// A NEW ingredient must have a CNF food or typed values; an existing one may keep what it has.
+function nutritionProblem(isNew: boolean): string {
+  if (noCnfMatch.value) {
+    for (const field of requiredManualFields) {
+      const n = toNumber(manual[field.key])
+      if (n === null || Number.isNaN(n) || n < 0) {
+        return `Enter a valid number (0 or more) for "${field.label}", per 100 g.`
+      }
+    }
+    for (const field of optionalManualFields) {
+      const n = toNumber(manual[field.key])
+      if (n !== null && (Number.isNaN(n) || n <= 0)) {
+        return `"${field.label}" must be a number above 0, or left empty.`
+      }
+    }
+    return ''
+  }
+  if (isNew && chosenCode.value === null) {
+    return 'Search the Canadian Nutrient File and choose a food, or tick "No CNF match" and enter the values yourself.'
+  }
+  return ''
 }
 
 async function saveIngredient() {
@@ -157,6 +293,13 @@ async function saveIngredient() {
     return
   }
 
+  const isNew = editingId.value === null
+  const problem = nutritionProblem(isNew)
+  if (problem) {
+    message.value = problem
+    return
+  }
+
   // duplicate check works on the loaded list, so load it first if needed
   if (!ingredients.value.length) await loadList()
   const duplicate = ingredients.value.some(
@@ -167,22 +310,59 @@ async function saveIngredient() {
     return
   }
 
-  const row = { name, category_id: formCategoryId.value }
+  // typed values are saved together with the ingredient
+  const row: Record<string, unknown> = { name, category_id: formCategoryId.value }
+  if (noCnfMatch.value) {
+    for (const field of [...requiredManualFields, ...optionalManualFields]) {
+      row[field.key] = toNumber(manual[field.key])
+    }
+    row.cnf_food_code = null
+    row.cnf_description = null
+  }
 
   saving.value = true
-  const { error } =
-    editingId.value === null
-      ? await supabase.from('ingredients').insert(row)
-      : await supabase.from('ingredients').update(row).eq('id', editingId.value)
-  saving.value = false
+  const { data: saved, error } = isNew
+    ? await supabase.from('ingredients').insert(row).select('id').single()
+    : await supabase.from('ingredients').update(row).eq('id', editingId.value).select('id').single()
 
-  if (error) {
-    message.value = 'Could not save the ingredient: ' + error.message
+  if (error || !saved) {
+    saving.value = false
+    message.value = 'Could not save the ingredient: ' + (error?.message ?? 'no row returned')
     return
   }
 
+  // the chosen CNF food is imported by the Edge Function
+  if (chosenCode.value !== null) {
+    const { data: result, error: cnfError } = await supabase.functions.invoke('cnf-enrich', {
+      body: {
+        action: 'apply',
+        ingredient_id: saved.id,
+        food_code: chosenCode.value,
+        measure_hint: measureHint.value.trim() || undefined,
+        whole_measure: wholeMeasure.value.trim() || undefined,
+      },
+    })
+    if (cnfError) {
+      const reason = await errorText(cnfError)
+      if (isNew) {
+        // never leave a new ingredient without nutrition: undo the insert
+        await supabase.from('ingredients').delete().eq('id', saved.id)
+        saving.value = false
+        message.value = `The nutrition import failed, so "${name}" was NOT added (${reason}). Try again, or tick "No CNF match" and enter the values.`
+        return
+      }
+      message.value = `Saved, but the nutrition import failed (${reason}). The old nutrition data was kept.`
+    } else if (result?.warnings?.length) {
+      message.value = 'Saved. Please check: ' + result.warnings.join(' / ')
+    }
+  }
+  saving.value = false
+
   justSaved.value = true
-  if (editingId.value === null) formName.value = '' // ready for the next one (category stays)
+  if (isNew) {
+    formName.value = '' // ready for the next one (category stays)
+  }
+  resetNutrition()
   await loadTotals()
   if (listShown.value) await loadList()
 }
@@ -239,12 +419,7 @@ async function saveIngredient() {
               {{ item.name }}
             </option>
           </select>
-          <input
-            v-model="searchText"
-            class="library-search"
-            type="search"
-            placeholder="Search ingredients"
-          />
+          <input v-model="searchText" class="library-search" type="search" placeholder="Search ingredients" />
         </div>
       </div>
 
@@ -257,6 +432,7 @@ async function saveIngredient() {
             <tr>
               <th>Ingredient</th>
               <th>Category</th>
+              <th>Nutrition</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -266,6 +442,7 @@ async function saveIngredient() {
                 <strong>{{ item.name }}</strong>
               </td>
               <td>{{ item.categoryName }}</td>
+              <td>{{ item.source }}</td>
               <td>
                 <button type="button" class="cancel-button" @click="startEdit(item)">Update</button>
               </td>
@@ -307,6 +484,52 @@ async function saveIngredient() {
           </option>
         </select>
 
+        <!-- nutrition: required for a new ingredient -->
+        <label class="field-label">
+          Nutrition (per 100 g){{ editingId === null ? ' - required' : '' }}
+        </label>
+        <p v-if="editingId !== null" class="library-empty">
+          Current source: {{ editingSource }}. Leave this section alone to keep it.
+        </p>
+
+        <template v-if="!noCnfMatch">
+          <button type="button" class="cancel-button" :disabled="searching" @click="searchCnf">
+            {{ searching ? 'Searching...' : 'Search the Canadian Nutrient File' }}
+          </button>
+
+          <div v-if="matches.length" style="margin: 10px 0">
+            <label v-for="m in matches" :key="m.food_code" style="display: block">
+              <input v-model="chosenCode" type="radio" name="cnf-food" :value="m.food_code" />
+              {{ m.description }}
+            </label>
+            <input v-model="measureHint" class="field" type="text"
+              placeholder="Measure hint for cups/spoons, e.g. 125ml (optional)" />
+            <input v-model="wholeMeasure" class="field" type="text"
+              placeholder="One-piece measure, e.g. 1 medium (optional)" />
+          </div>
+          <p v-else-if="searched" class="library-empty">
+            No CNF foods matched. Try another word, or enter the values yourself below.
+          </p>
+        </template>
+
+        <label style="display: block; margin: 12px 0">
+          <input v-model="noCnfMatch" type="checkbox" @change="onToggleManual" />
+          No CNF match, I'll enter the values myself
+        </label>
+
+        <template v-if="noCnfMatch">
+          <template v-for="field in requiredManualFields" :key="field.key">
+            <label class="field-label" :for="'manual-' + field.key">{{ field.label }}</label>
+            <input :id="'manual-' + field.key" v-model="manual[field.key]" class="field" type="number" min="0"
+              step="any" />
+          </template>
+          <template v-for="field in optionalManualFields" :key="field.key">
+            <label class="field-label" :for="'manual-' + field.key">{{ field.label }}</label>
+            <input :id="'manual-' + field.key" v-model="manual[field.key]" class="field" type="number" min="0"
+              step="any" placeholder="optional" />
+          </template>
+        </template>
+
         <div class="edit-actions">
           <button type="button" class="cancel-button" @click="closePanel">Close</button>
           <button type="submit" class="primary-button" :disabled="saving">
@@ -322,5 +545,3 @@ async function saveIngredient() {
   <AdminEquipment @changed="loadTotals" />
   <AdminMealTimes @changed="loadTotals" />
 </template>
-
-<style scoped src="../assets/styles/components/admin-dashboard.css"></style>
