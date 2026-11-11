@@ -42,3 +42,5 @@ __screenshots__/
 .env.local
 
 scripts/cnf/cache/
+
+supabase/.temp/
