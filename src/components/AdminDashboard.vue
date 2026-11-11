@@ -92,6 +92,15 @@ const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
+// the photo the recipe has right now (edit mode)
+const currentImageUrl = ref<string | null>(null)
+const removeImage = ref(false)
+
+// what the preview shows: a newly chosen photo, else the current one, else the default
+const shownImage = computed(
+  () => imagePreview.value || (removeImage.value ? '' : currentImageUrl.value) || defaultImage,
+)
+
 function emptyForm(): RecipeForm {
   return {
     name: '',
@@ -385,11 +394,23 @@ async function uploadImage(file: File, recipeName: string): Promise<string | nul
   return supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
 }
 
+// Delete a photo file from the recipe-images bucket, given its public link
+async function deleteImageFile(url: string | null) {
+  if (!url) return
+  const marker = '/recipe-images/'
+  const index = url.indexOf(marker)
+  if (index === -1) return
+  const path = decodeURIComponent(url.slice(index + marker.length))
+  await supabase.storage.from('recipe-images').remove([path])
+}
+
 // Open an empty panel to create a recipe
 function startNew() {
   message.value = ''
   justSaved.value = false
   editingId.value = null
+  currentImageUrl.value = null
+  removeImage.value = false
   form.value = emptyForm()
   steps.value = ['']
   pickedEquipment.value = []
@@ -406,7 +427,7 @@ async function startEdit(recipe: AdminRecipe) {
   const { data, error } = await supabase
     .from('recipes')
     .select(
-      'id, name, description, instructions, servings, prep_minutes, meal_time_id, recipe_equipment(equipment_id), recipe_ingredients(ingredient_id, quantity, unit, ingredients(name))',
+      'id, name, description, instructions, servings, prep_minutes, image_url, meal_time_id, recipe_equipment(equipment_id), recipe_ingredients(ingredient_id, quantity, unit, ingredients(name))',
     )
     .eq('id', recipe.id)
     .single()
@@ -434,6 +455,8 @@ async function startEdit(recipe: AdminRecipe) {
   }))
   clearImage()
   editingId.value = recipe.id
+  currentImageUrl.value = data.image_url
+  removeImage.value = false
   panelOpen.value = true
   loadedKey.value = ingredientsKey()
 }
@@ -442,6 +465,8 @@ function closePanel() {
   panelOpen.value = false
   justSaved.value = false
   editingId.value = null
+  currentImageUrl.value = null
+  removeImage.value = false
   clearImage()
 }
 
@@ -577,6 +602,21 @@ async function updateRecipe() {
     changes.trans_fat_g = calculated?.transFat ?? null
   }
 
+  // photo: a new one replaces the old one, "Remove photo" goes back to the default.
+  // undefined = leave the photo alone
+  let newImageUrl: string | null | undefined
+  if (imageFile.value) {
+    const uploaded = await uploadImage(imageFile.value, form.value.name)
+    if (!uploaded) {
+      saving.value = false
+      return
+    }
+    newImageUrl = uploaded
+  } else if (removeImage.value) {
+    newImageUrl = null
+  }
+  if (newImageUrl !== undefined) changes.image_url = newImageUrl
+
   const { data: updated, error } = await supabase
     .from('recipes')
     .update(changes)
@@ -585,8 +625,17 @@ async function updateRecipe() {
 
   if (error || !updated?.length) {
     saving.value = false
+    if (newImageUrl) await deleteImageFile(newImageUrl)
     message.value = 'Could not save the changes: ' + (error?.message ?? 'nothing was updated (check that you are signed in as admin)')
     return
+  }
+
+  // the recipe saved, so the old photo file can go
+  if (newImageUrl !== undefined) {
+    await deleteImageFile(currentImageUrl.value)
+    currentImageUrl.value = newImageUrl
+    removeImage.value = false
+    clearImage()
   }
 
   let problem = ''
@@ -639,6 +688,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
     return
   }
 
+  await deleteImageFile(recipe.image)
   recipes.value = recipes.value.filter((item) => item.id !== recipe.id)
 }
 </script>
@@ -850,9 +900,17 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 />
                 <p class="photo-hint">JPG, PNG or WebP, up to 5 MB. Without a photo, a default picture is shown.</p>
                 <div class="image-preview">
-                  <img :src="imagePreview || defaultImage" alt="Photo preview" />
+                  <img :src="shownImage" alt="Photo preview" />
                   <button v-if="imagePreview" type="button" class="cancel-button" @click="clearImage">
                     Remove
+                  </button>
+                  <button
+                    v-else-if="currentImageUrl && !removeImage"
+                    type="button"
+                    class="cancel-button"
+                    @click="removeImage = true"
+                  >
+                    Remove photo
                   </button>
                   <span v-else class="photo-hint">Default picture</span>
                 </div>
