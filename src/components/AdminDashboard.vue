@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
+import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
 import AdminIngredients from '@/components/AdminIngredients.vue'
 
 defineEmits<{ signOut: [] }>()
@@ -45,6 +46,28 @@ const navItems = [
 const section = ref('overview')
 const recipes = ref<AdminRecipe[]>([])
 const mealTimes = ref<{ id: number; name: string }[]>([])
+const equipmentList = ref<{ id: number; name: string }[]>([])
+const pickedEquipment = ref<number[]>([])
+
+type IngredientOption = { id: number; name: string; category: string }
+const ingredientOptions = ref<IngredientOption[]>([])
+const allUnits = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
+const chosenIngredientId = ref<number | null>(null)
+const chosenQuantity = ref<number | null>(null)
+const chosenUnit = ref('g')
+const recipeIngredients = ref<{ ingredientId: number; name: string; quantity: number; unit: string }[]>([])
+
+// Only the units that make sense for the chosen ingredient (no "5 tbsp of bread")
+const units = computed(() => {
+  const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
+  return (option && ingredientUnits[option.name]) || allUnits
+})
+
+// When an ingredient is picked, switch to its most natural unit
+watch(chosenIngredientId, () => {
+  chosenUnit.value = units.value[0] ?? 'g'
+})
+
 const searchText = ref('')
 const loading = ref(true)
 const message = ref('')
@@ -59,10 +82,25 @@ const panelOpen = ref(false)
 const saving = ref(false)
 const justSaved = ref(false)
 
+// which recipe is being edited (null = creating a new one)
+const editingId = ref<number | null>(null)
+
+// remembers the ingredients + servings as loaded, to see if they changed
+const loadedKey = ref('')
+
 // photo chosen from the computer
 const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+
+// the photo the recipe has right now (edit mode)
+const currentImageUrl = ref<string | null>(null)
+const removeImage = ref(false)
+
+// what the preview shows: a newly chosen photo, else the current one, else the default
+const shownImage = computed(
+  () => imagePreview.value || (removeImage.value ? '' : currentImageUrl.value) || defaultImage,
+)
 
 function emptyForm(): RecipeForm {
   return {
@@ -83,6 +121,44 @@ function emptyForm(): RecipeForm {
 }
 
 const form = ref<RecipeForm>(emptyForm())
+
+// method steps: one box per step
+const steps = ref<string[]>([''])
+
+function addStep() {
+  steps.value.push('')
+}
+
+function removeStep(index: number) {
+  steps.value.splice(index, 1)
+  if (!steps.value.length) steps.value.push('')
+}
+
+// ["Boil water", "Add pasta"] -> "1. Boil water\n2. Add pasta" (same format as the seed recipes)
+function stepsToText() {
+  return steps.value
+    .map((step) => step.trim())
+    .filter(Boolean)
+    .map((step, index) => `${index + 1}. ${step}`)
+    .join('\n')
+}
+
+// "1. Boil water\n2. Add pasta" -> ["Boil water", "Add pasta"]
+function textToSteps(text: string | null): string[] {
+  const lines = (text ?? '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*\d+[.)]\s*/, '').trim())
+    .filter(Boolean)
+  return lines.length ? lines : ['']
+}
+
+// a short text that describes the ingredients and servings right now
+function ingredientsKey() {
+  const list = recipeIngredients.value
+    .map((item) => `${item.ingredientId}:${item.quantity}:${item.unit}`)
+    .sort()
+  return list.join('|') + '#' + toNumber(form.value.servings)
+}
 
 // Empty number boxes give '' , the database wants null
 function toNumber(value: unknown): number | null {
@@ -129,6 +205,117 @@ async function loadMealTimes() {
   mealTimes.value = data ?? []
 }
 
+async function loadEquipment() {
+  const { data } = await supabase.from('equipment').select('id, name').order('name')
+  equipmentList.value = data ?? []
+}
+
+async function loadIngredients() {
+  const { data } = await supabase
+    .from('ingredients')
+    .select('id, name, ingredient_categories(name)')
+    .order('name')
+
+  ingredientOptions.value = (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    category: nameOf(row.ingredient_categories) || 'Other',
+  }))
+}
+
+// ingredients grouped by category, for the dropdown
+const ingredientGroups = computed(() => {
+  const groups: Record<string, IngredientOption[]> = {}
+  for (const item of ingredientOptions.value) {
+    ;(groups[item.category] ??= []).push(item)
+  }
+  return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b))
+})
+
+function addIngredient() {
+  const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
+
+  if (!option || !chosenQuantity.value || chosenQuantity.value <= 0) {
+    message.value = 'Choose an ingredient and a quantity.'
+    return
+  }
+  if (recipeIngredients.value.some((item) => item.ingredientId === option.id)) {
+    message.value = `${option.name} is already added.`
+    return
+  }
+
+  message.value = ''
+  recipeIngredients.value.push({
+    ingredientId: option.id,
+    name: option.name,
+    quantity: chosenQuantity.value,
+    unit: chosenUnit.value,
+  })
+  chosenIngredientId.value = null
+  chosenQuantity.value = null
+}
+
+function removeIngredient(index: number) {
+  recipeIngredients.value.splice(index, 1)
+}
+
+// Turn "1 cup", "2 tbsp", "1 whole"... into grams. Gives null if we can't tell.
+function toGrams(item: { name: string; quantity: number; unit: string }): number | null {
+  const info = ingredientNutrition[item.name]
+  if (!info) return null
+
+  if (item.unit === 'g') return item.quantity
+  if (item.unit === 'whole') return info.gramsPerWhole ? item.quantity * info.gramsPerWhole : null
+
+  // cup, tbsp, tsp and ml all start from grams per cup (1 cup = 250 ml)
+  if (!info.gramsPerCup) return null
+  if (item.unit === 'cup') return item.quantity * info.gramsPerCup
+  if (item.unit === 'tbsp') return (item.quantity * info.gramsPerCup * 15) / 250
+  if (item.unit === 'tsp') return (item.quantity * info.gramsPerCup * 5) / 250
+  if (item.unit === 'ml') return (item.quantity * info.gramsPerCup) / 250
+  return null
+}
+
+function roundOne(value: number) {
+  return Math.round(value * 10) / 10
+}
+
+// Nutrition per serving, added up from the ingredients and updated live
+const nutrition = computed(() => {
+  const total = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 0, saturatedFat: 0, transFat: 0 }
+  const skipped: string[] = []
+
+  for (const item of recipeIngredients.value) {
+    const info = ingredientNutrition[item.name]
+    const grams = toGrams(item)
+    if (!info || grams === null) {
+      skipped.push(item.name)
+      continue
+    }
+    const factor = grams / 100
+    total.calories += info.calories * factor
+    total.protein += info.protein * factor
+    total.carbs += info.carbs * factor
+    total.fat += info.fat * factor
+    total.sodium += info.sodium * factor
+    total.saturatedFat += info.saturatedFat * factor
+    total.transFat += info.transFat * factor
+  }
+
+  const servings = form.value.servings && form.value.servings > 0 ? form.value.servings : 1
+
+  return {
+    calories: Math.round(total.calories / servings),
+    protein: roundOne(total.protein / servings),
+    carbs: roundOne(total.carbs / servings),
+    fat: roundOne(total.fat / servings),
+    sodium: Math.round(total.sodium / servings),
+    saturatedFat: roundOne(total.saturatedFat / servings),
+    transFat: roundOne(total.transFat / servings),
+    skipped,
+  }
+})
+
 async function loadStats() {
   const pending = await supabase
     .from('recipe_suggestions')
@@ -147,6 +334,8 @@ async function loadStats() {
 onMounted(() => {
   loadRecipes()
   loadMealTimes()
+  loadEquipment()
+  loadIngredients()
   loadStats()
 })
 
@@ -206,23 +395,87 @@ async function uploadImage(file: File, recipeName: string): Promise<string | nul
   return supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
 }
 
+// Delete a photo file from the recipe-images bucket, given its public link
+async function deleteImageFile(url: string | null) {
+  if (!url) return
+  const marker = '/recipe-images/'
+  const index = url.indexOf(marker)
+  if (index === -1) return
+  const path = decodeURIComponent(url.slice(index + marker.length))
+  await supabase.storage.from('recipe-images').remove([path])
+}
+
 // Open an empty panel to create a recipe
 function startNew() {
   message.value = ''
   justSaved.value = false
+  editingId.value = null
+  currentImageUrl.value = null
+  removeImage.value = false
   form.value = emptyForm()
+  steps.value = ['']
+  pickedEquipment.value = []
+  recipeIngredients.value = []
   clearImage()
   panelOpen.value = true
+}
+
+// Open the panel with an existing recipe loaded from the database
+async function startEdit(recipe: AdminRecipe) {
+  message.value = ''
+  justSaved.value = false
+
+  const { data, error } = await supabase
+    .from('recipes')
+    .select(
+      'id, name, description, instructions, servings, prep_minutes, image_url, meal_time_id, recipe_equipment(equipment_id), recipe_ingredients(ingredient_id, quantity, unit, ingredients(name))',
+    )
+    .eq('id', recipe.id)
+    .single()
+
+  if (error || !data) {
+    message.value = 'Could not open the recipe: ' + (error?.message ?? 'not found')
+    return
+  }
+
+  form.value = {
+    ...emptyForm(),
+    name: data.name,
+    description: data.description ?? '',
+    servings: data.servings,
+    prepMinutes: data.prep_minutes,
+    mealTimeId: data.meal_time_id,
+  }
+  steps.value = textToSteps(data.instructions)
+  pickedEquipment.value = (data.recipe_equipment ?? []).map((row) => row.equipment_id)
+  recipeIngredients.value = (data.recipe_ingredients ?? []).map((row) => ({
+    ingredientId: row.ingredient_id,
+    name: nameOf(row.ingredients),
+    quantity: Number(row.quantity),
+    unit: row.unit ?? 'g',
+  }))
+  clearImage()
+  editingId.value = recipe.id
+  currentImageUrl.value = data.image_url
+  removeImage.value = false
+  panelOpen.value = true
+  loadedKey.value = ingredientsKey()
 }
 
 function closePanel() {
   panelOpen.value = false
   justSaved.value = false
+  editingId.value = null
+  currentImageUrl.value = null
+  removeImage.value = false
   clearImage()
 }
 
 // Save the new recipe in Supabase
 async function createRecipe() {
+
+  if (editingId.value !== null) return
+
   message.value = ''
   justSaved.value = false
 
@@ -244,22 +497,24 @@ async function createRecipe() {
     }
   }
 
-  const { error } = await supabase.from('recipes').insert({
+// nutrition comes from the ingredients (empty if there are no ingredients)
+const calculated = recipeIngredients.value.length ? nutrition.value : null
+const { data: created, error } = await supabase.from('recipes').insert({
     name: form.value.name.trim(),
     description: form.value.description.trim() || null,
-    instructions: form.value.instructions.trim() || null,
+    instructions: stepsToText() || null,
     servings: toNumber(form.value.servings),
     prep_minutes: toNumber(form.value.prepMinutes),
     meal_time_id: toNumber(form.value.mealTimeId),
     image_url: imageUrl,
-    calories: toNumber(form.value.calories),
-    protein_g: toNumber(form.value.protein),
-    carbs_g: toNumber(form.value.carbs),
-    fat_g: toNumber(form.value.fat),
-    sodium_mg: toNumber(form.value.sodium),
-    saturated_fat_g: toNumber(form.value.saturatedFat),
-    trans_fat_g: toNumber(form.value.transFat),
-  })
+    calories: calculated?.calories ?? null,
+    protein_g: calculated?.protein ?? null,
+    carbs_g: calculated?.carbs ?? null,
+    fat_g: calculated?.fat ?? null,
+    sodium_mg: calculated?.sodium ?? null,
+    saturated_fat_g: calculated?.saturatedFat ?? null,
+    trans_fat_g: calculated?.transFat ?? null,
+  }).select('id').single()
 
   saving.value = false
 
@@ -268,9 +523,157 @@ async function createRecipe() {
     return
   }
 
+  // link the chosen equipment to the new recipe
+  if (created && pickedEquipment.value.length) {
+    const { error: equipmentError } = await supabase.from('recipe_equipment').insert(
+      pickedEquipment.value.map((equipmentId) => ({
+        recipe_id: created.id,
+        equipment_id: equipmentId,
+      })),
+    )
+    if (equipmentError) {
+      message.value = 'Recipe saved, but the equipment was not: ' + equipmentError.message
+    }
+  }
+
+  // link the ingredients to the new recipe
+  if (created && recipeIngredients.value.length) {
+    const { error: ingredientError } = await supabase.from('recipe_ingredients').insert(
+      recipeIngredients.value.map((item) => ({
+        recipe_id: created.id,
+        ingredient_id: item.ingredientId,
+        quantity: item.quantity,
+        unit: item.unit,
+      })),
+    )
+    if (ingredientError) {
+      message.value = 'Recipe saved, but the ingredients were not: ' + ingredientError.message
+    }
+  }
+
   // ready for the next recipe
   form.value = emptyForm()
+  steps.value = ['']
+  pickedEquipment.value = []
+  recipeIngredients.value = []
   clearImage()
+  justSaved.value = true
+  await loadRecipes()
+}
+
+// The form's Save button: create a new recipe or save changes to an old one
+function saveRecipe() {
+  return editingId.value === null ? createRecipe() : updateRecipe()
+}
+
+// Save changes to an existing recipe
+async function updateRecipe() {
+  const id = editingId.value
+  if (id === null) return
+
+  message.value = ''
+  justSaved.value = false
+
+  if (!form.value.name.trim()) {
+    message.value = 'The recipe needs a name.'
+    return
+  }
+
+  saving.value = true
+
+  const changes: Record<string, unknown> = {
+    name: form.value.name.trim(),
+    description: form.value.description.trim() || null,
+    instructions: stepsToText() || null,
+    servings: toNumber(form.value.servings),
+    prep_minutes: toNumber(form.value.prepMinutes),
+    meal_time_id: toNumber(form.value.mealTimeId),
+  }
+
+  // only recalculate nutrition if the ingredients or servings changed,
+  // so the original recipes keep their saved numbers
+  if (ingredientsKey() !== loadedKey.value) {
+    const calculated = recipeIngredients.value.length ? nutrition.value : null
+    changes.calories = calculated?.calories ?? null
+    changes.protein_g = calculated?.protein ?? null
+    changes.carbs_g = calculated?.carbs ?? null
+    changes.fat_g = calculated?.fat ?? null
+    changes.sodium_mg = calculated?.sodium ?? null
+    changes.saturated_fat_g = calculated?.saturatedFat ?? null
+    changes.trans_fat_g = calculated?.transFat ?? null
+  }
+
+  // photo: a new one replaces the old one, "Remove photo" goes back to the default.
+  // undefined = leave the photo alone
+  let newImageUrl: string | null | undefined
+  if (imageFile.value) {
+    const uploaded = await uploadImage(imageFile.value, form.value.name)
+    if (!uploaded) {
+      saving.value = false
+      return
+    }
+    newImageUrl = uploaded
+  } else if (removeImage.value) {
+    newImageUrl = null
+  }
+  if (newImageUrl !== undefined) changes.image_url = newImageUrl
+
+  const { data: updated, error } = await supabase
+    .from('recipes')
+    .update(changes)
+    .eq('id', id)
+    .select('id')
+
+  if (error || !updated?.length) {
+    saving.value = false
+    if (newImageUrl) await deleteImageFile(newImageUrl)
+    message.value = 'Could not save the changes: ' + (error?.message ?? 'nothing was updated (check that you are signed in as admin)')
+    return
+  }
+
+  // the recipe saved, so the old photo file can go
+  if (newImageUrl !== undefined) {
+    await deleteImageFile(currentImageUrl.value)
+    currentImageUrl.value = newImageUrl
+    removeImage.value = false
+    clearImage()
+  }
+
+  let problem = ''
+
+  // replace the equipment
+  const clearEquipment = await supabase.from('recipe_equipment').delete().eq('recipe_id', id)
+  if (clearEquipment.error) problem = clearEquipment.error.message
+  if (!problem && pickedEquipment.value.length) {
+    const addEquipment = await supabase.from('recipe_equipment').insert(
+      pickedEquipment.value.map((equipmentId) => ({ recipe_id: id, equipment_id: equipmentId })),
+    )
+    if (addEquipment.error) problem = addEquipment.error.message
+  }
+
+  // replace the ingredients
+  const clearIngredients = await supabase.from('recipe_ingredients').delete().eq('recipe_id', id)
+  if (!problem && clearIngredients.error) problem = clearIngredients.error.message
+  if (!problem && recipeIngredients.value.length) {
+    const addIngredients = await supabase.from('recipe_ingredients').insert(
+      recipeIngredients.value.map((item) => ({
+        recipe_id: id,
+        ingredient_id: item.ingredientId,
+        quantity: item.quantity,
+        unit: item.unit,
+      })),
+    )
+    if (addIngredients.error) problem = addIngredients.error.message
+  }
+
+  saving.value = false
+
+  if (problem) {
+    message.value = 'The recipe was saved, but something else was not: ' + problem
+    return
+  }
+
+  loadedKey.value = ingredientsKey()
   justSaved.value = true
   await loadRecipes()
 }
@@ -286,6 +689,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
     return
   }
 
+  await deleteImageFile(recipe.image)
   recipes.value = recipes.value.filter((item) => item.id !== recipe.id)
 }
 </script>
@@ -401,7 +805,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="recipe in shownRecipes" :key="recipe.id">
+                  <tr v-for="recipe in shownRecipes" :key="recipe.id" @click="startEdit(recipe)">
                     <td>
                       <div class="recipe-cell">
                         <img :src="recipe.image || defaultImage" alt="" class="recipe-thumb" />
@@ -411,7 +815,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                     <td>{{ recipe.mealTime }}</td>
                     <td>{{ recipe.added }}</td>
                     <td>
-                      <button type="button" class="delete-button" @click="deleteRecipe(recipe)">
+                      <button type="button" class="delete-button" @click.stop="deleteRecipe(recipe)">
                         Delete
                       </button>
                     </td>
@@ -422,11 +826,11 @@ async function deleteRecipe(recipe: AdminRecipe) {
 
             <!-- new recipe panel -->
             <section v-if="panelOpen" class="edit-panel">
-              <form @submit.prevent="createRecipe">
+              <form @submit.prevent="saveRecipe">
                 <div class="edit-header">
                   <div>
-                    <h2>New recipe</h2>
-                    <p v-if="justSaved">Recipe created. You can add another one.</p>
+                    <h2>{{ editingId ? 'Edit recipe' : 'New recipe' }}</h2>
+                    <p v-if="justSaved">{{ editingId ? 'Changes saved.' : 'Recipe created. You can add another one.' }}</p>
                   </div>
                   <span v-if="justSaved" class="saved-pill">Saved</span>
                 </div>
@@ -457,6 +861,35 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   </div>
                 </div>
 
+                <p class="field-label">Ingredients</p>
+                <div class="ingredient-add">
+                  <select v-model="chosenIngredientId" class="field ingredient-select">
+                    <option :value="null">Choose an ingredient...</option>
+                    <optgroup v-for="[category, items] in ingredientGroups" :key="category" :label="category">
+                      <option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option>
+                    </optgroup>
+                  </select>
+                  <input v-model.number="chosenQuantity" class="field" type="number" min="0" step="any" placeholder="Quantity" />
+                  <select v-model="chosenUnit" class="field">
+                    <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
+                  </select>
+                  <button type="button" class="cancel-button" @click="addIngredient">+ Add</button>
+                </div>
+                <ul v-if="recipeIngredients.length" class="ingredient-added">
+                  <li v-for="(item, index) in recipeIngredients" :key="item.ingredientId">
+                    <span>{{ item.quantity }} {{ item.unit }} {{ item.name }}</span>
+                    <button type="button" class="step-remove" aria-label="Remove ingredient" @click="removeIngredient(index)">×</button>
+                  </li>
+                </ul>
+
+                <p class="field-label">Equipment</p>
+                <div class="check-grid">
+                  <label v-for="item in equipmentList" :key="item.id" class="check-item">
+                    <input v-model="pickedEquipment" type="checkbox" :value="item.id" />
+                    {{ item.name }}
+                  </label>
+                </div>
+
                 <label class="field-label" for="recipe-image">Photo</label>
                 <input
                   id="recipe-image"
@@ -468,31 +901,49 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 />
                 <p class="photo-hint">JPG, PNG or WebP, up to 5 MB. Without a photo, a default picture is shown.</p>
                 <div class="image-preview">
-                  <img :src="imagePreview || defaultImage" alt="Photo preview" />
+                  <img :src="shownImage" alt="Photo preview" />
                   <button v-if="imagePreview" type="button" class="cancel-button" @click="clearImage">
                     Remove
+                  </button>
+                  <button
+                    v-else-if="currentImageUrl && !removeImage"
+                    type="button"
+                    class="cancel-button"
+                    @click="removeImage = true"
+                  >
+                    Remove photo
                   </button>
                   <span v-else class="photo-hint">Default picture</span>
                 </div>
 
-                <label class="field-label" for="recipe-method">Method (one step per line)</label>
-                <textarea id="recipe-method" v-model="form.instructions" class="field" rows="6" />
+                <p class="field-label">Method</p>
+                <div v-for="(step, index) in steps" :key="index" class="step-row">
+                  <span class="step-number">{{ index + 1 }}</span>
+                  <input v-model="steps[index]" class="field" type="text" placeholder="Describe this step" />
+                  <button type="button" class="step-remove" aria-label="Remove step" @click="removeStep(index)">×</button>
+                </div>
+                <button type="button" class="cancel-button add-step" @click="addStep">+ Add step</button>
 
                 <p class="field-label">Nutrition per serving</p>
                 <div class="nutrition-grid">
-                  <label>Calories<input v-model.number="form.calories" class="field" type="number" min="0" /></label>
-                  <label>Protein (g)<input v-model.number="form.protein" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Carbs (g)<input v-model.number="form.carbs" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Fat (g)<input v-model.number="form.fat" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Sodium (mg)<input v-model.number="form.sodium" class="field" type="number" min="0" /></label>
-                  <label>Sat. fat (g)<input v-model.number="form.saturatedFat" class="field" type="number" min="0" step="0.1" /></label>
-                  <label>Trans fat (g)<input v-model.number="form.transFat" class="field" type="number" min="0" step="0.1" /></label>
+                  <label>Calories<input class="field" :value="nutrition.calories" readonly /></label>
+                  <label>Protein (g)<input class="field" :value="nutrition.protein" readonly /></label>
+                  <label>Carbs (g)<input class="field" :value="nutrition.carbs" readonly /></label>
+                  <label>Fat (g)<input class="field" :value="nutrition.fat" readonly /></label>
+                  <label>Sodium (mg)<input class="field" :value="nutrition.sodium" readonly /></label>
+                  <label>Sat. fat (g)<input class="field" :value="nutrition.saturatedFat" readonly /></label>
+                  <label>Trans fat (g)<input class="field" :value="nutrition.transFat" readonly /></label>
                 </div>
+                <p v-if="nutrition.skipped.length" class="photo-hint">
+                  Not counted (no data for that unit): {{ nutrition.skipped.join(', ') }}
+                </p>
+
+                <p v-if="message" class="dash-message" role="alert">{{ message }}</p>
 
                 <div class="edit-actions">
                   <button type="button" class="cancel-button" @click="closePanel">Close</button>
                   <button type="submit" class="primary-button" :disabled="saving">
-                    {{ saving ? 'Saving...' : 'Create recipe' }}
+                    {{ saving ? 'Saving...' : editingId ? 'Save changes' : 'Create recipe' }}
                   </button>
                 </div>
               </form>
