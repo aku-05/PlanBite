@@ -227,7 +227,7 @@ async function loadIngredients() {
 const ingredientGroups = computed(() => {
   const groups: Record<string, IngredientOption[]> = {}
   for (const item of ingredientOptions.value) {
-    ;(groups[item.category] ??= []).push(item)
+    ; (groups[item.category] ??= []).push(item)
   }
   return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b))
 })
@@ -497,9 +497,9 @@ async function createRecipe() {
     }
   }
 
-// nutrition comes from the ingredients (empty if there are no ingredients)
-const calculated = recipeIngredients.value.length ? nutrition.value : null
-const { data: created, error } = await supabase.from('recipes').insert({
+  // nutrition comes from the ingredients (empty if there are no ingredients)
+  const calculated = recipeIngredients.value.length ? nutrition.value : null
+  const { data: created, error } = await supabase.from('recipes').insert({
     name: form.value.name.trim(),
     description: form.value.description.trim() || null,
     instructions: stepsToText() || null,
@@ -710,11 +710,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
         <button type="button" :class="{ active: section === 'recipes' }" @click="section = 'recipes'">
           Recipes
         </button>
-        <button
-          type="button"
-          :class="{ active: section === 'suggestions' }"
-          @click="section = 'suggestions'"
-        >
+        <button type="button" :class="{ active: section === 'suggestions' }" @click="section = 'suggestions'">
           Suggestions
         </button>
       </nav>
@@ -726,14 +722,8 @@ async function deleteRecipe(recipe: AdminRecipe) {
       <!-- dark sidebar -->
       <aside class="dash-sidebar">
         <p class="dash-sidebar-label">Admin workspace</p>
-        <button
-          v-for="item in navItems"
-          :key="item.id"
-          type="button"
-          class="dash-nav-item"
-          :class="{ active: section === item.id }"
-          @click="section = item.id"
-        >
+        <button v-for="item in navItems" :key="item.id" type="button" class="dash-nav-item"
+          :class="{ active: section === item.id }" @click="section = item.id">
           {{ item.label }}
           <span v-if="item.id === 'suggestions' && pendingCount" class="dash-badge">
             {{ pendingCount }}
@@ -784,12 +774,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   <h2>Recipe library</h2>
                   <p>{{ recipes.length }} recipes</p>
                 </div>
-                <input
-                  v-model="searchText"
-                  class="library-search"
-                  type="search"
-                  placeholder="Search recipes"
-                />
+                <input v-model="searchText" class="library-search" type="search" placeholder="Search recipes" />
               </div>
 
               <p v-if="loading" class="library-empty">Loading recipes...</p>
@@ -830,7 +815,8 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 <div class="edit-header">
                   <div>
                     <h2>{{ editingId ? 'Edit recipe' : 'New recipe' }}</h2>
-                    <p v-if="justSaved">{{ editingId ? 'Changes saved.' : 'Recipe created. You can add another one.' }}</p>
+                    <p v-if="justSaved">{{ editingId ? 'Changes saved.' : 'Recipe created. You can add another one.' }}
+                    </p>
                   </div>
                   <span v-if="justSaved" class="saved-pill">Saved</span>
                 </div>
@@ -869,7 +855,8 @@ async function deleteRecipe(recipe: AdminRecipe) {
                       <option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option>
                     </optgroup>
                   </select>
-                  <input v-model.number="chosenQuantity" class="field" type="number" min="0" step="any" placeholder="Quantity" />
+                  <input v-model.number="chosenQuantity" class="field" type="number" min="0" step="any"
+                    placeholder="Quantity" />
                   <select v-model="chosenUnit" class="field">
                     <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
                   </select>
@@ -878,7 +865,8 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 <ul v-if="recipeIngredients.length" class="ingredient-added">
                   <li v-for="(item, index) in recipeIngredients" :key="item.ingredientId">
                     <span>{{ item.quantity }} {{ item.unit }} {{ item.name }}</span>
-                    <button type="button" class="step-remove" aria-label="Remove ingredient" @click="removeIngredient(index)">×</button>
+                    <button type="button" class="step-remove" aria-label="Remove ingredient"
+                      @click="removeIngredient(index)">×</button>
                   </li>
                 </ul>
 
@@ -891,26 +879,16 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 </div>
 
                 <label class="field-label" for="recipe-image">Photo</label>
-                <input
-                  id="recipe-image"
-                  ref="fileInput"
-                  class="file-input"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  @change="chooseImage"
-                />
+                <input id="recipe-image" ref="fileInput" class="file-input" type="file"
+                  accept="image/jpeg,image/png,image/webp" @change="chooseImage" />
                 <p class="photo-hint">JPG, PNG or WebP, up to 5 MB. Without a photo, a default picture is shown.</p>
                 <div class="image-preview">
                   <img :src="shownImage" alt="Photo preview" />
                   <button v-if="imagePreview" type="button" class="cancel-button" @click="clearImage">
                     Remove
                   </button>
-                  <button
-                    v-else-if="currentImageUrl && !removeImage"
-                    type="button"
-                    class="cancel-button"
-                    @click="removeImage = true"
-                  >
+                  <button v-else-if="currentImageUrl && !removeImage" type="button" class="cancel-button"
+                    @click="removeImage = true">
                     Remove photo
                   </button>
                   <span v-else class="photo-hint">Default picture</span>
@@ -920,23 +898,13 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 <div v-for="(step, index) in steps" :key="index" class="step-row">
                   <span class="step-number">{{ index + 1 }}</span>
                   <input v-model="steps[index]" class="field" type="text" placeholder="Describe this step" />
-                  <button type="button" class="step-remove" aria-label="Remove step" @click="removeStep(index)">×</button>
+                  <button type="button" class="step-remove" aria-label="Remove step"
+                    @click="removeStep(index)">×</button>
                 </div>
                 <button type="button" class="cancel-button add-step" @click="addStep">+ Add step</button>
 
                 <p class="field-label">Nutrition per serving</p>
-                <div class="nutrition-grid">
-                  <label>Calories<input class="field" :value="nutrition.calories" readonly /></label>
-                  <label>Protein (g)<input class="field" :value="nutrition.protein" readonly /></label>
-                  <label>Carbs (g)<input class="field" :value="nutrition.carbs" readonly /></label>
-                  <label>Fat (g)<input class="field" :value="nutrition.fat" readonly /></label>
-                  <label>Sodium (mg)<input class="field" :value="nutrition.sodium" readonly /></label>
-                  <label>Sat. fat (g)<input class="field" :value="nutrition.saturatedFat" readonly /></label>
-                  <label>Trans fat (g)<input class="field" :value="nutrition.transFat" readonly /></label>
-                </div>
-                <p v-if="nutrition.skipped.length" class="photo-hint">
-                  Not counted (no data for that unit): {{ nutrition.skipped.join(', ') }}
-                </p>
+                <p class="photo-hint">Calculated automatically from the ingredients when you save.</p>
 
                 <p v-if="message" class="dash-message" role="alert">{{ message }}</p>
 
@@ -950,14 +918,14 @@ async function deleteRecipe(recipe: AdminRecipe) {
             </section>
           </div>
         </template>
-            <AdminIngredients v-else-if="section === 'ingredients'" />
+        <AdminIngredients v-else-if="section === 'ingredients'" />
 
         <!-- other sections: built in the next steps -->
         <template v-else>
-          
+
           <h1>Coming soon</h1>
           <p class="dash-subtitle">This section is not built yet.</p>
-          
+
         </template>
       </main>
     </div>
