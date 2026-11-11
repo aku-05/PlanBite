@@ -2,11 +2,8 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
-<<<<<<< HEAD
 import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
-=======
 import AdminIngredients from '@/components/AdminIngredients.vue'
->>>>>>> origin/main
 
 defineEmits<{ signOut: [] }>()
 

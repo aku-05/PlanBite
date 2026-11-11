@@ -444,7 +444,6 @@ textarea.field {
     grid-template-columns: 1fr;
   }
 }
-<<<<<<< HEAD
 
 /* method steps */
 .step-row {
@@ -527,7 +526,8 @@ textarea.field {
 
 .library-table tbody tr:hover {
   background: rgba(0, 0, 0, 0.04);
-=======
+}
+
 /* Edit and Delete buttons inside the tables: same size */
 .library-table .cancel-button,
 .library-table .delete-button {
@@ -544,5 +544,4 @@ textarea.field {
 /* small space between the two buttons */
 .library-table .cancel-button + .delete-button {
   margin-left: 6px;
->>>>>>> origin/main
 }
