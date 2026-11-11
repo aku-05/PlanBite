@@ -2,7 +2,11 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
+<<<<<<< HEAD
 import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
+=======
+import AdminIngredients from '@/components/AdminIngredients.vue'
+>>>>>>> origin/main
 
 defineEmits<{ signOut: [] }>()
 
@@ -38,7 +42,7 @@ const navItems = [
   { id: 'overview', label: 'Overview' },
   { id: 'recipes', label: 'Recipes' },
   { id: 'suggestions', label: 'Suggestions' },
-  { id: 'ingredients', label: 'Ingredients' },
+  { id: 'ingredients', label: 'Recipe data' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -949,11 +953,14 @@ async function deleteRecipe(recipe: AdminRecipe) {
             </section>
           </div>
         </template>
+            <AdminIngredients v-else-if="section === 'ingredients'" />
 
         <!-- other sections: built in the next steps -->
         <template v-else>
+          
           <h1>Coming soon</h1>
           <p class="dash-subtitle">This section is not built yet.</p>
+          
         </template>
       </main>
     </div>
