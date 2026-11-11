@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
 import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
@@ -35,15 +36,35 @@ const defaultImage = '/images/default-recipe.svg'
 const maxImageSize = 5 * 1024 * 1024 // 5 MB
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp']
 
+// Every admin page has its own address (see router/index.ts), so a refresh stays on the page.
+const route = useRoute()
+const router = useRouter()
+
 const navItems = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'recipes', label: 'Recipes' },
-  { id: 'suggestions', label: 'Suggestions' },
-  { id: 'ingredients', label: 'Recipe data' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'overview', label: 'Overview', to: 'admin-overview' },
+  { id: 'recipes', label: 'Recipes', to: 'admin-recipes' },
+  { id: 'suggestions', label: 'Suggestions', to: 'admin-suggestions' },
+  { id: 'ingredients', label: 'Recipe data', to: 'admin-recipe-data' },
+  { id: 'settings', label: 'Settings', to: 'admin-settings' },
 ]
 
-const section = ref('overview')
+// The address decides which section is shown. Creating / editing a recipe is part of 'recipes'.
+const section = computed(() => {
+  switch (route.name) {
+    case 'admin-recipes':
+    case 'admin-recipe-new':
+    case 'admin-recipe-edit':
+      return 'recipes'
+    case 'admin-suggestions':
+      return 'suggestions'
+    case 'admin-recipe-data':
+      return 'ingredients'
+    case 'admin-settings':
+      return 'settings'
+    default:
+      return 'overview'
+  }
+})
 const recipes = ref<AdminRecipe[]>([])
 const mealTimes = ref<{ id: number; name: string }[]>([])
 const equipmentList = ref<{ id: number; name: string }[]>([])
@@ -52,6 +73,7 @@ const pickedEquipment = ref<number[]>([])
 type IngredientOption = { id: number; name: string; category: string }
 const ingredientOptions = ref<IngredientOption[]>([])
 const allUnits = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
+const chosenCategory = ref('') // step 1: the category, step 2 (below) only offers its ingredients
 const chosenIngredientId = ref<number | null>(null)
 const chosenQuantity = ref<number | null>(null)
 const chosenUnit = ref('g')
@@ -61,6 +83,11 @@ const recipeIngredients = ref<{ ingredientId: number; name: string; quantity: nu
 const units = computed(() => {
   const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
   return (option && ingredientUnits[option.name]) || allUnits
+})
+
+// A different category: the old ingredient does not belong to it any more
+watch(chosenCategory, () => {
+  chosenIngredientId.value = null
 })
 
 // When an ingredient is picked, switch to its most natural unit
@@ -223,7 +250,7 @@ async function loadIngredients() {
   }))
 }
 
-// ingredients grouped by category, for the dropdown
+// ingredients grouped by category
 const ingredientGroups = computed(() => {
   const groups: Record<string, IngredientOption[]> = {}
   for (const item of ingredientOptions.value) {
@@ -231,6 +258,14 @@ const ingredientGroups = computed(() => {
   }
   return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b))
 })
+
+// the first dropdown: category names
+const categoryNames = computed(() => ingredientGroups.value.map(([category]) => category))
+
+// the second dropdown: only the ingredients of the chosen category
+const ingredientsInCategory = computed(
+  () => ingredientGroups.value.find(([category]) => category === chosenCategory.value)?.[1] ?? [],
+)
 
 function addIngredient() {
   const option = ingredientOptions.value.find((item) => item.id === chosenIngredientId.value)
@@ -405,8 +440,14 @@ async function deleteImageFile(url: string | null) {
   await supabase.storage.from('recipe-images').remove([path])
 }
 
-// Open an empty panel to create a recipe
-function startNew() {
+function resetPicker() {
+  chosenCategory.value = ''
+  chosenIngredientId.value = null
+  chosenQuantity.value = null
+}
+
+// Show an empty panel to create a recipe (runs when the address is /admin/recipes/new)
+function openNewPanel() {
   message.value = ''
   justSaved.value = false
   editingId.value = null
@@ -416,12 +457,14 @@ function startNew() {
   steps.value = ['']
   pickedEquipment.value = []
   recipeIngredients.value = []
+  resetPicker()
   clearImage()
   panelOpen.value = true
 }
 
-// Open the panel with an existing recipe loaded from the database
-async function startEdit(recipe: AdminRecipe) {
+// Load an existing recipe from the database into the panel (runs when the address is
+// /admin/recipes/12/edit, so it also works after a refresh)
+async function openEditPanel(id: number) {
   message.value = ''
   justSaved.value = false
 
@@ -430,11 +473,13 @@ async function startEdit(recipe: AdminRecipe) {
     .select(
       'id, name, description, instructions, servings, prep_minutes, image_url, meal_time_id, recipe_equipment(equipment_id), recipe_ingredients(ingredient_id, quantity, unit, ingredients(name))',
     )
-    .eq('id', recipe.id)
+    .eq('id', id)
     .single()
 
   if (error || !data) {
     message.value = 'Could not open the recipe: ' + (error?.message ?? 'not found')
+    panelOpen.value = false
+    router.replace({ name: 'admin-recipes' })
     return
   }
 
@@ -454,21 +499,54 @@ async function startEdit(recipe: AdminRecipe) {
     quantity: Number(row.quantity),
     unit: row.unit ?? 'g',
   }))
+  resetPicker()
   clearImage()
-  editingId.value = recipe.id
+  editingId.value = id
   currentImageUrl.value = data.image_url
   removeImage.value = false
   panelOpen.value = true
   loadedKey.value = ingredientsKey()
 }
 
-function closePanel() {
+function resetPanel() {
   panelOpen.value = false
   justSaved.value = false
   editingId.value = null
   currentImageUrl.value = null
   removeImage.value = false
   clearImage()
+}
+
+// The address decides what the recipes page shows: the list only, the new-recipe panel,
+// or the edit panel of one recipe.
+watch(
+  () => [route.name, route.params.id] as const,
+  ([name, id]) => {
+    if (name === 'admin-recipe-new') openNewPanel()
+    else if (name === 'admin-recipe-edit') openEditPanel(Number(id))
+    else if (name === 'admin-recipes') resetPanel()
+  },
+  { immediate: true },
+)
+
+// "Create new recipe" button. When the new-recipe address is already open, the address
+// does not change, so we clear the form ourselves.
+function startNew() {
+  if (route.name === 'admin-recipe-new') openNewPanel()
+  else router.push({ name: 'admin-recipe-new' })
+}
+
+// "Update" button of a recipe row
+function startEdit(recipe: AdminRecipe) {
+  if (route.name === 'admin-recipe-edit' && Number(route.params.id) === recipe.id) {
+    openEditPanel(recipe.id)
+  } else {
+    router.push({ name: 'admin-recipe-edit', params: { id: recipe.id } })
+  }
+}
+
+function closePanel() {
+  router.push({ name: 'admin-recipes' })
 }
 
 // Save the new recipe in Supabase
@@ -556,6 +634,7 @@ async function createRecipe() {
   steps.value = ['']
   pickedEquipment.value = []
   recipeIngredients.value = []
+  resetPicker()
   clearImage()
   justSaved.value = true
   await loadRecipes()
@@ -704,15 +783,10 @@ async function deleteRecipe(recipe: AdminRecipe) {
       </div>
 
       <nav class="dash-tabs" aria-label="Admin tabs">
-        <button type="button" :class="{ active: section === 'overview' }" @click="section = 'overview'">
-          Overview
-        </button>
-        <button type="button" :class="{ active: section === 'recipes' }" @click="section = 'recipes'">
-          Recipes
-        </button>
-        <button type="button" :class="{ active: section === 'suggestions' }" @click="section = 'suggestions'">
-          Suggestions
-        </button>
+        <router-link v-for="item in navItems.slice(0, 3)" :key="item.id" :to="{ name: item.to }"
+          :class="{ active: section === item.id }">
+          {{ item.label }}
+        </router-link>
       </nav>
 
       <button type="button" class="dash-signout" @click="$emit('signOut')">Sign out</button>
@@ -722,13 +796,13 @@ async function deleteRecipe(recipe: AdminRecipe) {
       <!-- dark sidebar -->
       <aside class="dash-sidebar">
         <p class="dash-sidebar-label">Admin workspace</p>
-        <button v-for="item in navItems" :key="item.id" type="button" class="dash-nav-item"
-          :class="{ active: section === item.id }" @click="section = item.id">
+        <router-link v-for="item in navItems" :key="item.id" :to="{ name: item.to }" class="dash-nav-item"
+          :class="{ active: section === item.id }">
           {{ item.label }}
           <span v-if="item.id === 'suggestions' && pendingCount" class="dash-badge">
             {{ pendingCount }}
           </span>
-        </button>
+        </router-link>
       </aside>
 
       <main class="dash-main">
@@ -790,7 +864,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="recipe in shownRecipes" :key="recipe.id" @click="startEdit(recipe)">
+                  <tr v-for="recipe in shownRecipes" :key="recipe.id">
                     <td>
                       <div class="recipe-cell">
                         <img :src="recipe.image || defaultImage" alt="" class="recipe-thumb" />
@@ -799,8 +873,9 @@ async function deleteRecipe(recipe: AdminRecipe) {
                     </td>
                     <td>{{ recipe.mealTime }}</td>
                     <td>{{ recipe.added }}</td>
-                    <td>
-                      <button type="button" class="delete-button" @click.stop="deleteRecipe(recipe)">
+                    <td class="row-actions">
+                      <button type="button" class="cancel-button" @click="startEdit(recipe)">Update</button>
+                      <button type="button" class="delete-button" @click="deleteRecipe(recipe)">
                         Delete
                       </button>
                     </td>
@@ -814,7 +889,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
               <form @submit.prevent="saveRecipe">
                 <div class="edit-header">
                   <div>
-                    <h2>{{ editingId ? 'Edit recipe' : 'New recipe' }}</h2>
+                    <h2>{{ editingId ? 'Update recipe' : 'New recipe' }}</h2>
                     <p v-if="justSaved">{{ editingId ? 'Changes saved.' : 'Recipe created. You can add another one.' }}
                     </p>
                   </div>
@@ -849,15 +924,23 @@ async function deleteRecipe(recipe: AdminRecipe) {
 
                 <p class="field-label">Ingredients</p>
                 <div class="ingredient-add">
-                  <select v-model="chosenIngredientId" class="field ingredient-select">
-                    <option :value="null">Choose an ingredient...</option>
-                    <optgroup v-for="[category, items] in ingredientGroups" :key="category" :label="category">
-                      <option v-for="item in items" :key="item.id" :value="item.id">{{ item.name }}</option>
-                    </optgroup>
+                  <!-- step 1: category -->
+                  <select v-model="chosenCategory" class="field ingredient-select" aria-label="Ingredient category">
+                    <option value="">1. Choose a category...</option>
+                    <option v-for="category in categoryNames" :key="category" :value="category">{{ category }}</option>
+                  </select>
+                  <!-- step 2: ingredient of that category -->
+                  <select v-model="chosenIngredientId" class="field ingredient-select" :disabled="!chosenCategory"
+                    aria-label="Ingredient">
+                    <option :value="null">{{ chosenCategory ? '2. Choose an ingredient...' : '2. Pick a category first'
+                      }}
+                    </option>
+                    <option v-for="item in ingredientsInCategory" :key="item.id" :value="item.id">{{ item.name }}
+                    </option>
                   </select>
                   <input v-model.number="chosenQuantity" class="field" type="number" min="0" step="any"
-                    placeholder="Quantity" />
-                  <select v-model="chosenUnit" class="field">
+                    placeholder="Quantity" :disabled="chosenIngredientId === null" />
+                  <select v-model="chosenUnit" class="field" :disabled="chosenIngredientId === null">
                     <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
                   </select>
                   <button type="button" class="cancel-button" @click="addIngredient">+ Add</button>
@@ -911,7 +994,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                 <div class="edit-actions">
                   <button type="button" class="cancel-button" @click="closePanel">Close</button>
                   <button type="submit" class="primary-button" :disabled="saving">
-                    {{ saving ? 'Saving...' : editingId ? 'Save changes' : 'Create recipe' }}
+                    {{ saving ? 'Saving...' : editingId ? 'Update recipe' : 'Create recipe' }}
                   </button>
                 </div>
               </form>
