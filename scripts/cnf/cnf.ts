@@ -559,6 +559,33 @@ async function cmdCompute(recalculateAll: boolean) {
   )
 }
 
+async function cmdExportIngredients() {
+  const map = loadMap()
+  const data = await loadFoodData(map)
+  const col: Record<NutrientKey, string> = {
+    calories: 'calories_100g', protein_g: 'protein_100g', carbs_g: 'carbs_100g',
+    fat_g: 'fat_100g', sodium_mg: 'sodium_100g', saturated_fat_g: 'sat_fat_100g',
+    trans_fat_g: 'trans_fat_100g',
+  }
+  const q = (s: string) => `'${s.replace(/'/g, "''")}'`
+  const lines: string[] = []
+  for (const [name, entry] of Object.entries(map)) {
+    if (entry.foodCode == null) continue
+    const d = data.get(entry.foodCode) as FoodData
+    const sets = [
+      `cnf_food_code = ${entry.foodCode}`,
+      `cnf_description = ${q(d.description)}`,
+      ...KEYS.map((k) => `${col[k]} = ${d.per100[k] ?? 'null'}`),
+      `grams_per_ml = ${resolveGramsPerMl(entry, d.measures).value ?? 'null'}`,
+      `grams_per_whole = ${resolveGramsPerWhole(entry, d.measures).value ?? 'null'}`,
+    ]
+    lines.push(`update ingredients set ${sets.join(', ')} where lower(btrim(name)) = lower(${q(name)});`)
+  }
+  const out = path.join(HERE, '..', '..', 'supabase', 'ingredients_backfill.sql')
+  fs.writeFileSync(out, ['begin;', ...lines, 'commit;', ''].join('\n'))
+  console.log(`Wrote ${lines.length} update(s) to ${out}`)
+}
+
 // ---------------------------------------------------------------------
 
 const rawArgs = process.argv.slice(2)
@@ -577,6 +604,9 @@ switch (command) {
     break
   case 'compute':
     await cmdCompute(args.includes('--all'))
+    break
+  case 'export-ingredients':
+    await cmdExportIngredients()
     break
   default:
     console.log(
