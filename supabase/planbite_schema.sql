@@ -282,7 +282,8 @@ create or replace function submit_suggestion(
   p_meal_time_id  bigint,
   p_missing       text,
   p_ingredients   jsonb,
-  p_equipment_ids bigint[]
+  p_equipment_ids bigint[],
+  p_image_url     text default null
 ) returns bigint
 language plpgsql
 security definer
@@ -297,9 +298,9 @@ begin
   end if;
 
   insert into recipe_suggestions
-    (name, description, instructions, servings, meal_time_id, missing_ingredients)
+    (name, description, instructions, servings, meal_time_id, missing_ingredients, image_url)
   values
-    (trim(p_name), p_description, p_instructions, p_servings, p_meal_time_id, p_missing)
+    (trim(p_name), p_description, p_instructions, p_servings, p_meal_time_id, p_missing, p_image_url)
   returning id into new_id;
 
   insert into suggestion_ingredients (suggestion_id, ingredient_id, quantity, unit)

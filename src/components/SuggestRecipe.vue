@@ -35,7 +35,7 @@ const duplicateCheckTimeout = ref<NodeJS.Timeout | null>(null)
 const COMMON_UNITS = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
 
 // Image upload
-const defaultImage = '/images/default-recipe.svg'
+const defaultImage = '/images/default-recipe.png'
 const maxImageSize = 5 * 1024 * 1024 // 5 MB
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp']
 const imageFile = ref<File | null>(null)
@@ -77,25 +77,6 @@ const searchResults = computed(() => {
     )
     .slice(0, 8)
 })
-
-// Get selected ingredient names
-const selectedIngredientNames = computed(() =>
-  allIngredients.value
-    .filter((ing) => selectedIngredients.value.some((sel) => sel.id === ing.id))
-    .map((ing) => ing.name),
-)
-
-// Get selected equipment names
-const selectedEquipmentNames = computed(() =>
-  equipmentOptions.value
-    .filter((eq) => selectedEquipment.value.includes(eq.id))
-    .map((eq) => eq.name),
-)
-
-// Get selected mealtime name
-const selectedMealtimeName = computed(
-  () => mealtimes.value.find((m) => m.id === selectedMealtime.value)?.name ?? null,
-)
 
 // Add ingredient from search
 function addIngredient(ingredientId: number) {
@@ -206,11 +187,40 @@ async function uploadImage(file: File, recipeName: string): Promise<string | nul
     .upload(path, file, { contentType: file.type })
 
   if (error) {
+    console.error('Image upload error:', error)
     submitError.value = 'Could not upload the photo: ' + error.message
     return null
   }
 
-  return supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
+  const publicUrl = supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
+  console.log('Image uploaded successfully:', publicUrl)
+  return publicUrl
+}
+
+// Upload default image to Supabase Storage and return public URL
+async function uploadDefaultImage(): Promise<string | null> {
+  try {
+    const response = await fetch(defaultImage)
+    const blob = await response.blob()
+    const file = new File([blob], 'defaultImage.png', { type: 'image/png' })
+
+    const path = `default-recipe-${Date.now()}.png`
+    const { error } = await supabase.storage
+      .from('recipe-images')
+      .upload(path, file, { contentType: 'image/png' })
+
+    if (error) {
+      console.error('Default image upload error:', error)
+      return null
+    }
+
+    const publicUrl = supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
+    console.log('Default image uploaded:', publicUrl)
+    return publicUrl
+  } catch (err) {
+    console.error('Error uploading default image:', err)
+    return null
+  }
 }
 
 // Check if recipe name already exists in database
@@ -273,11 +283,6 @@ function getValidationErrors(): string[] {
   return errors
 }
 
-// Validate form
-function isFormValid(): boolean {
-  return getValidationErrors().length === 0
-}
-
 // Individual field validation checks
 const hasRecipeNameError = computed(() => {
   return submitError.value.length > 0 && !recipeName.value.trim()
@@ -320,6 +325,14 @@ async function submitSuggestion() {
         isSubmitting.value = false
         return
       }
+    } else {
+      // Upload default image if no image was provided
+      imageUrl = await uploadDefaultImage()
+      if (!imageUrl) {
+        submitError.value = 'Could not upload default image'
+        isSubmitting.value = false
+        return
+      }
     }
 
     // Prepare ingredients with quantity and unit from form
@@ -330,6 +343,7 @@ async function submitSuggestion() {
     }))
 
     // Call the submit_suggestion stored procedure
+    console.log('Submitting with imageUrl:', imageUrl)
     const { data, error } = await supabase.rpc('submit_suggestion', {
       p_name: recipeName.value.trim(),
       p_description: description.value.trim(),
@@ -343,12 +357,13 @@ async function submitSuggestion() {
     })
 
     if (error) {
+      console.error('RPC Error:', error)
       submitError.value = `Failed to submit recipe: ${error.message}`
       isSubmitting.value = false
       return
     }
 
-    // Success
+    console.log('Suggestion submitted successfully:', data)
     submitMessage.value =
       'Recipe suggestion submitted successfully! Thank you for your contribution.'
     recipeName.value = ''
@@ -660,9 +675,7 @@ async function submitSuggestion() {
                     </button>
                   </div>
                 </div>
-                <button type="button" class="add-step-btn" @click="addStep">
-                  + Add step
-                </button>
+                <button type="button" class="add-step-btn" @click="addStep">+ Add step</button>
               </div>
 
               <p class="form-note">
