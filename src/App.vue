@@ -16,6 +16,7 @@ import { fetchRatingStats, type RatingStats } from '@/lib/ratings'
 import { logRecipeEvent, logSearch } from '@/lib/analytics'
 import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
+import SuggestRecipe from '@/components/SuggestRecipe.vue'
 
 
 const recipes = ref<Recipe[]>([])
@@ -44,6 +45,9 @@ const router = useRouter()
 // Anyone who opens localhost:5173/admin sees the admin login instead of the public site.
 // It follows the router (every /admin/... route has meta.admin), so a refresh stays on the same page.
 const isAdminPage = computed(() => route.meta.admin === true)
+
+// Check if we're on the suggest recipe page
+const isSuggestPage = computed(() => route.name === 'suggest-recipe')
 
 // The router needs a moment to read the address on first load. Until then we show nothing,
 // otherwise the public site would flash before the admin page on /admin.
@@ -408,11 +412,17 @@ function readNestedNames(value: unknown, relationName: string): string[] {
   <template v-else-if="routerReady">
     <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" @home="goHome" @goto="goToSection" />
 
-    <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
+    <!-- Suggest Recipe page -->
+    <SuggestRecipe v-if="isSuggestPage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+      :equipment="equipmentOptions" @submitted="goHome" />
 
-    <div class="main-layout">
-      <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
-        :equipment="equipmentOptions" @find-matches="findMatches" />
+    <!-- Home/Recipe pages -->
+    <template v-else>
+      <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
+
+      <div class="main-layout">
+        <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+          :equipment="equipmentOptions" @find-matches="findMatches" />
 
       <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
         :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
@@ -455,6 +465,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
         </div>
       </section>
     </div>
+    </template>
   </template>
 </template>
 
