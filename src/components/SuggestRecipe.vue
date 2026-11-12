@@ -22,6 +22,7 @@ const selectedIngredients = ref<Array<{ id: number; quantity: number; unit: stri
 const ingredientSearch = ref('')
 const selectedEquipment = ref<number[]>([])
 const description = ref('')
+const steps = ref<string[]>([''])
 const isSubmitting = ref(false)
 const submitMessage = ref('')
 const submitError = ref('')
@@ -145,6 +146,24 @@ function toggleEquipment(equipmentId: number) {
   }
 }
 
+// Step management functions
+function addStep() {
+  steps.value.push('')
+}
+
+function removeStep(index: number) {
+  steps.value.splice(index, 1)
+  if (!steps.value.length) steps.value.push('')
+}
+
+function stepsToText() {
+  return steps.value
+    .map((step) => step.trim())
+    .filter(Boolean)
+    .map((step, index) => `${index + 1}. ${step}`)
+    .join('\n')
+}
+
 // Image upload handler
 function chooseImage(event: Event) {
   const input = event.target as HTMLInputElement
@@ -249,7 +268,8 @@ function getValidationErrors(): string[] {
     errors.push('All ingredients need quantity and unit')
   }
   if (selectedEquipment.value.length === 0) errors.push('At least one equipment')
-  if (!description.value.trim()) errors.push('Description')
+  // Check that at least one step has content
+  if (!stepsToText().trim()) errors.push('At least one cooking step')
   return errors
 }
 
@@ -313,7 +333,7 @@ async function submitSuggestion() {
     const { data, error } = await supabase.rpc('submit_suggestion', {
       p_name: recipeName.value.trim(),
       p_description: description.value.trim(),
-      p_instructions: description.value.trim(),
+      p_instructions: stepsToText(),
       p_servings: 1,
       p_meal_time_id: selectedMealtime.value,
       p_missing: '',
@@ -336,6 +356,7 @@ async function submitSuggestion() {
     selectedIngredients.value = []
     selectedEquipment.value = []
     description.value = ''
+    steps.value = ['']
     ingredientSearch.value = ''
     clearImage()
 
@@ -602,15 +623,46 @@ async function submitSuggestion() {
               <!-- Description -->
               <div class="form-group" :class="{ 'form-group-error': hasDescriptionError }">
                 <label for="description">
-                  Description, ingredients and method
+                  Description
                   <span class="required-star">*</span>
                 </label>
                 <textarea
                   id="description"
                   v-model="description"
-                  placeholder="Describe what makes the recipe special, quantities, key steps, servings, and any substitutions..."
+                  placeholder="Describe what makes the recipe special, ingredients, servings, and any substitutions..."
                   class="form-textarea"
                 ></textarea>
+              </div>
+
+              <!-- Cooking Steps -->
+              <div class="form-group">
+                <label>
+                  Cooking method
+                  <span class="required-star">*</span>
+                </label>
+                <p class="form-description">List each step of the cooking process.</p>
+                <div class="steps-container">
+                  <div v-for="(step, index) in steps" :key="index" class="step-row">
+                    <span class="step-number">{{ index + 1 }}.</span>
+                    <input
+                      v-model="steps[index]"
+                      type="text"
+                      :placeholder="`Step ${index + 1}...`"
+                      class="step-input form-input"
+                    />
+                    <button
+                      v-if="steps.length > 1"
+                      type="button"
+                      class="remove-step-btn"
+                      @click="removeStep(index)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+                <button type="button" class="add-step-btn" @click="addStep">
+                  + Add step
+                </button>
               </div>
 
               <p class="form-note">

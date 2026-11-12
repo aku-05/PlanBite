@@ -330,6 +330,85 @@
   font-family: var(--font-main);
 }
 
+.steps-container {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--color-bg);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+}
+
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-number {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-muted);
+  width: 24px;
+  text-align: right;
+}
+
+.step-input {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.step-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.remove-step-btn {
+  flex: 0 0 32px;
+  height: 32px;
+  background: #ffeeee;
+  border: 1px solid #ffcccc;
+  border-radius: var(--radius-sm);
+  color: #ff4444;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.remove-step-btn:hover {
+  background: #ff4444;
+  color: white;
+  border-color: #ff4444;
+}
+
+.add-step-btn {
+  margin-top: 8px;
+  padding: 8px 12px;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.add-step-btn:hover {
+  color: var(--color-primary-dark);
+}
+
 .ingredient-search {
   position: relative;
   display: flex;
