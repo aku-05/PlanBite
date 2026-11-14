@@ -17,6 +17,7 @@ import { logRecipeEvent, logSearch } from '@/lib/analytics'
 import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 import SuggestRecipe from '@/components/SuggestRecipe.vue'
+import PlanMeals from '@/components/PlanMeals.vue'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -47,6 +48,8 @@ const isAdminPage = computed(() => route.meta.admin === true)
 
 // Check if we're on the suggest recipe page
 const isSuggestPage = computed(() => route.name === 'suggest-recipe')
+
+const isPlanPage = computed(() => route.name === 'plan')
 
 // The router needs a moment to read the address on first load. Until then we show nothing,
 // otherwise the public site would flash before the admin page on /admin.
@@ -104,13 +107,13 @@ function toggleSelect(id: number) {
 }
 
 // Nav bar links: go to the home page first if a recipe is open, then scroll to the section
-async function goToSection(section: 'search' | 'match' | 'suggest') {
-  if (section === 'suggest') {
-    await router.push({ name: 'suggest-recipe' })
+async function goToSection(section: 'search' | 'match' | 'suggest' | 'plan') {
+  if (section === 'plan') {
+    await router.push({ name: 'plan' })
     return
   }
 
-  if (isRecipePage.value) {
+  if (isRecipePage.value || isPlanPage.value) {
     await router.push({ name: 'home' })
     await nextTick()
   }
@@ -417,6 +420,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
     <NavBar
       :selected-count="selectedIds.length"
       :on-recipe-page="isRecipePage"
+      :on-plan-page="isPlanPage"
       @home="goHome"
       @goto="goToSection"
     />
@@ -428,6 +432,16 @@ function readNestedNames(value: unknown, relationName: string): string[] {
       :mealtimes="mealtimes"
       :equipment="equipmentOptions"
       @submitted="goHome"
+    />
+
+    <!-- Plan meals page -->
+    <PlanMeals
+      v-else-if="isPlanPage"
+      :recipes="allRecipes"
+      :selected-ids="selectedIds"
+      @remove="toggleSelect"
+      @open="viewRecipe"
+      @browse="goHome"
     />
 
     <!-- Home/Recipe pages -->

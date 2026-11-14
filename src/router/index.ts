@@ -9,6 +9,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: NoView },
   { path: '/recipe/:id(\\d+)', name: 'recipe', component: NoView },
   { path: '/suggest', name: 'suggest-recipe', component: NoView },
+  { path: '/plan', name: 'plan', component: NoView },
   // The admin area: every page has its own address, so a refresh stays on the same page.
   // AdminPage draws it (App.vue shows it when the route has meta.admin).
   { path: '/admin', redirect: '/admin/overview' },
