@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{ selectedCount: number; onRecipePage?: boolean }>()
-defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'results'] }>()
+defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest'] }>()
 </script>
 
 <template>
@@ -12,9 +12,11 @@ defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'results'] }>()
       </a>
 
       <nav class="nav-links" aria-label="Main">
-        <a href="/" :class="{ active: !onRecipePage }" @click.prevent="$emit('goto', 'search')">Find recipes</a>
+        <a href="/" :class="{ active: !onRecipePage }" @click.prevent="$emit('goto', 'search')"
+          >Find recipes</a
+        >
         <a href="#match-filter" @click.prevent="$emit('goto', 'match')">Plan meals</a>
-        <a href="#results" @click.prevent="$emit('goto', 'results')">Suggest a recipe</a>
+        <a href="/suggest" @click.prevent="$emit('goto', 'suggest')">Suggest a recipe</a>
       </nav>
 
       <div class="nav-right">
