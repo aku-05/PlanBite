@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import AdminOverview from '@/components/AdminOverview.vue'
 import { ingredientNutrition, ingredientUnits } from '@/data/ingredientNutrition'
 import AdminIngredients from '@/components/AdminIngredients.vue'
+import AdminSuggestions from '@/components/AdminSuggestions.vue'
 
 defineEmits<{ signOut: [] }>()
 
@@ -1002,7 +1003,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
           </div>
         </template>
         <AdminIngredients v-else-if="section === 'ingredients'" />
-
+       <AdminSuggestions v-else-if="section === 'suggestions'" @changed="loadStats(); loadRecipes()" />
         <!-- other sections: built in the next steps -->
         <template v-else>
 
