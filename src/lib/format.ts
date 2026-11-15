@@ -36,7 +36,7 @@ const FRACTIONS: [number, string][] = [
 function niceNumber(value: number) {
   const whole = Math.floor(value)
   const rest = value - whole
-  const match = FRACTIONS.find(([fraction]) => Math.abs(rest - fraction) < 0.04)
+  const match = FRACTIONS.find(([fraction]) => Math.abs(rest - fraction) < 0.02)
   if (match) return whole ? `${whole}${match[1]}` : match[1]
   return String(Math.round(value * 100) / 100)
 }

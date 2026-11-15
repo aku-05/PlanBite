@@ -262,7 +262,7 @@ const extras = computed(() => [
           </ul>
 
           <div class="plan-total">
-            <span>Total cooking time</span>
+            <span>Total prep time</span>
             <strong>{{ formatMinutes(totalMinutes) }}</strong>
           </div>
 
