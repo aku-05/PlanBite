@@ -18,6 +18,7 @@ import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 import SuggestRecipe from '@/components/SuggestRecipe.vue'
 import PlanMeals from '@/components/PlanMeals.vue'
+import { readJson, writeJson } from '@/lib/storage'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -62,7 +63,16 @@ router.isReady().then(() => {
 const viewedId = computed(() => (route.name === 'recipe' ? Number(route.params.id) : null))
 const isRecipePage = computed(() => viewedId.value !== null)
 const recipesLoaded = ref(false) // lets us tell "still loading" from "recipe not found"
-const selectedIds = ref<number[]>([]) // recipes chosen with the + buttons
+
+const SELECTED_KEY = 'planbite-selected'
+
+function loadSelected(): number[] {
+  const saved = readJson<unknown>(SELECTED_KEY, [])
+  return Array.isArray(saved) ? saved.filter((id): id is number => Number.isInteger(id)) : []
+}
+
+const selectedIds = ref<number[]>(loadSelected())
+watch(selectedIds, (ids) => writeJson(SELECTED_KEY, ids), { deep: true })
 
 // Look in the ranked list first, so the details page also gets the match info
 const viewedRecipe = computed(
@@ -227,6 +237,9 @@ onMounted(async () => {
     kcal: row.calories,
   }))
   recipes.value = allRecipes.value
+
+  selectedIds.value = selectedIds.value.filter((id) => allRecipes.value.some((r) => r.id === id))
+
   recipesLoaded.value = true
 
   await loadRecipeFilters()
