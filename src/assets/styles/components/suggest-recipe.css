@@ -437,6 +437,11 @@
 }
 
 /* ---- side card ---- */
+/* the column must be as tall as the form, otherwise the sticky card has no room to move */
+.suggest-side {
+  align-self: stretch;
+}
+
 .side-card {
   position: sticky;
   top: 84px;
