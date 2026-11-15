@@ -1,6 +1,6 @@
 <script setup lang="ts">
-defineProps<{ selectedCount: number; onRecipePage?: boolean }>()
-defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest'] }>()
+defineProps<{ selectedCount: number; onRecipePage?: boolean; onPlanPage?: boolean }>()
+defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest' | 'plan'] }>()
 </script>
 
 <template>
@@ -12,16 +12,25 @@ defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest'] }>()
       </a>
 
       <nav class="nav-links" aria-label="Main">
-        <a href="/" :class="{ active: !onRecipePage }" @click.prevent="$emit('goto', 'search')"
+        <a
+          href="/"
+          :class="{ active: !onRecipePage && !onPlanPage }"
+          @click.prevent="$emit('goto', 'search')"
           >Find recipes</a
         >
-        <a href="#match-filter" @click.prevent="$emit('goto', 'match')">Plan meals</a>
+        <a href="/plan" :class="{ active: onPlanPage }" @click.prevent="$emit('goto', 'plan')"
+          >Plan meals</a
+        >
         <a href="/suggest" @click.prevent="$emit('goto', 'suggest')">Suggest a recipe</a>
       </nav>
 
       <div class="nav-right">
         <span class="nav-note">No sign-up required</span>
-        <button class="primary-button nav-selected-button" type="button">
+        <button
+          class="primary-button nav-selected-button"
+          type="button"
+          @click="$emit('goto', 'plan')"
+        >
           Selected · {{ selectedCount }}
         </button>
       </div>
