@@ -26,11 +26,25 @@ const recipeFiltersById = ref<Record<number, Filters>>({})
 const ingredientsCategories = ref<Ingredients[]>([])
 const mealtimes = ref<Mealtime[]>([])
 const equipmentOptions = ref<Equipment[]>([])
-const activeFilters = ref<Filters>({
-  ingredients: [],
-  mealtime: null,
-  equipment: [],
-})
+
+const FILTERS_KEY = 'planbite-filters'
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function loadFilters(): Filters {
+  const saved = readJson<Record<string, unknown> | null>(FILTERS_KEY, null)
+  return {
+    ingredients: strings(saved?.ingredients),
+    mealtime: typeof saved?.mealtime === 'string' ? saved.mealtime : null,
+    equipment: strings(saved?.equipment),
+  }
+}
+
+const activeFilters = ref<Filters>(loadFilters())
+watch(activeFilters, (filters) => writeJson(FILTERS_KEY, filters), { deep: true })
+
 const searchQuery = ref('')
 const ratingStats = ref<Record<number, RatingStats>>({}) // average + count per recipe id
 
@@ -226,6 +240,7 @@ onMounted(async () => {
   if (error) {
     console.error('Could not load recipes:', error.message)
     recipesLoaded.value = true
+    if (hasActiveFilters.value) rankRecipes()
     return
   }
 
@@ -452,7 +467,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 
       <div class="main-layout">
         <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories"
-          :mealtimes="mealtimes" :equipment="equipmentOptions" @find-matches="findMatches" />
+          :mealtimes="mealtimes" :equipment="equipmentOptions" :initial="activeFilters" @find-matches="findMatches" />
 
         <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
           :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
