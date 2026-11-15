@@ -443,8 +443,8 @@ function readNestedNames(value: unknown, relationName: string): string[] {
       :equipment="equipmentOptions" @submitted="goHome" />
 
     <!-- Plan meals page -->
-    <PlanMeals v-else-if="isPlanPage" :recipes="allRecipes" :selected-ids="selectedIds" @remove="toggleSelect"
-      @open="viewRecipe" @browse="goHome" />
+    <PlanMeals v-else-if="isPlanPage" :recipes="allRecipes" :selected-ids="selectedIds"
+      :have-ingredients="haveIngredients" @remove="toggleSelect" @open="viewRecipe" @browse="goHome" />
 
     <!-- Home/Recipe pages -->
     <template v-else>
