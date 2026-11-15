@@ -12,10 +12,6 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {})
 
-const emit = defineEmits<{
-  submitted: []
-}>()
-
 // Form state
 const recipeName = ref('')
 const selectedMealtime = ref<number | null>(null)
@@ -388,11 +384,6 @@ async function submitSuggestion() {
     steps.value = ['']
     ingredientSearch.value = ''
     clearImage()
-
-    // Wait a moment then emit the submitted event
-    setTimeout(() => {
-      emit('submitted')
-    }, 1500)
   } catch (error) {
     submitError.value = `An unexpected error occurred: ${error}`
   } finally {

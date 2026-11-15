@@ -455,7 +455,7 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 
     <!-- Suggest Recipe page -->
     <SuggestRecipe v-if="isSuggestPage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
-      :equipment="equipmentOptions" @submitted="goHome" />
+      :equipment="equipmentOptions" />
 
     <!-- Plan meals page -->
     <PlanMeals v-else-if="isPlanPage" :recipes="allRecipes" :selected-ids="selectedIds"
