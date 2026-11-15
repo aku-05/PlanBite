@@ -1,28 +1,44 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
-import { dailyLimits } from '@/data/dailyLimits'
+import { readJson, writeJson } from '@/lib/storage'
+import { whole, oneDecimal, formatMinutes, type Totals } from '@/lib/format'
+import PlanPdfModal from '@/components/PlanPdfModal.vue'
 import type { Recipe } from '@/components/RecipeCard.vue'
 
 const props = defineProps<{ recipes: Recipe[]; selectedIds: number[] }>()
 defineEmits<{ remove: [id: number]; open: [id: number]; browse: [] }>()
 
-// nutrition of one serving of a recipe
-type RecipeNutrition = {
-  hasData: boolean
-  calories: number
-  protein: number
-  carbs: number
-  fat: number
-  sodium: number
-  saturatedFat: number
-  transFat: number
-}
+// nutrition of ONE serving of a recipe, as saved in the database
+type RecipeNutrition = Totals & { hasData: boolean }
 
 const nutritionById = ref<Record<number, RecipeNutrition>>({})
 const loadingNutrition = ref(false)
 const nutritionError = ref('')
 let requestNumber = 0
+
+// ---- Servings: chosen by the user, kept only in this browser (never sent to Supabase) ----
+const SERVINGS_KEY = 'planbite-servings'
+const MIN_SERVINGS = 1
+const MAX_SERVINGS = 20
+
+const savedServings = readJson<unknown>(SERVINGS_KEY, {})
+const servingsById = ref<Record<number, number>>(
+  savedServings && typeof savedServings === 'object'
+    ? { ...(savedServings as Record<number, number>) }
+    : {},
+)
+watch(servingsById, (value) => writeJson(SERVINGS_KEY, value), { deep: true })
+
+function servingsOf(id: number) {
+  const value = servingsById.value[id]
+  if (value === undefined || !Number.isInteger(value)) return 1
+  return Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, value))
+}
+
+function changeServings(id: number, change: number) {
+  servingsById.value[id] = Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, servingsOf(id) + change))
+}
 
 // the recipes the user picked, in the order they picked them
 const selectedRecipes = computed(() =>
@@ -31,7 +47,22 @@ const selectedRecipes = computed(() =>
     .filter((recipe): recipe is Recipe => recipe !== undefined),
 )
 
-// Ask Supabase for the nutrition of the selected recipes
+const totalServings = computed(() =>
+  selectedRecipes.value.reduce((sum, recipe) => sum + servingsOf(recipe.id), 0),
+)
+
+// Total cooking time: the preparation times added up (does not change with servings)
+const totalMinutes = computed(() =>
+  selectedRecipes.value.reduce((sum, recipe) => sum + (recipe.minutes ?? 0), 0),
+)
+
+// What the PDF window needs to know about each recipe
+const pdfItems = computed(() =>
+  selectedRecipes.value.map((recipe) => ({ id: recipe.id, servings: servingsOf(recipe.id) })),
+)
+const showPdf = ref(false)
+
+// Ask Supabase for the nutrition (per serving) of the selected recipes
 async function loadNutrition(ids: number[]) {
   const thisRequest = ++requestNumber
 
@@ -78,20 +109,21 @@ async function loadNutrition(ids: number[]) {
 
 watch(() => [...props.selectedIds], loadNutrition, { immediate: true })
 
-// All the selected recipes added up (1 serving of each for now)
-const totals = computed(() => {
-  const sum = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 0, saturatedFat: 0, transFat: 0 }
+// All the selected recipes added up: nutrition of one serving x the servings chosen
+const totals = computed<Totals>(() => {
+  const sum: Totals = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 0, saturatedFat: 0, transFat: 0 }
 
   for (const recipe of selectedRecipes.value) {
     const item = nutritionById.value[recipe.id]
     if (!item) continue
-    sum.calories += item.calories
-    sum.protein += item.protein
-    sum.carbs += item.carbs
-    sum.fat += item.fat
-    sum.sodium += item.sodium
-    sum.saturatedFat += item.saturatedFat
-    sum.transFat += item.transFat
+    const servings = servingsOf(recipe.id)
+    sum.calories += item.calories * servings
+    sum.protein += item.protein * servings
+    sum.carbs += item.carbs * servings
+    sum.fat += item.fat * servings
+    sum.sodium += item.sodium * servings
+    sum.saturatedFat += item.saturatedFat * servings
+    sum.transFat += item.transFat * servings
   }
 
   return sum
@@ -100,20 +132,6 @@ const totals = computed(() => {
 // Recipes that have no nutrition saved, so the user knows the totals are missing something
 const recipesWithoutData = computed(() =>
   selectedRecipes.value.filter((recipe) => !nutritionById.value[recipe.id]?.hasData),
-)
-
-function whole(value: number) {
-  return Math.round(value).toLocaleString()
-}
-
-function oneDecimal(value: number) {
-  return (Math.round(value * 10) / 10).toString()
-}
-
-// Calorie ring: how much of the daily target is used
-const ringLength = 2 * Math.PI * 45
-const ringOffset = computed(
-  () => ringLength * (1 - Math.min(totals.value.calories / dailyLimits.calories, 1)),
 )
 
 // Protein / carbs / fat bar: share of the calories (protein 4, carbs 4, fat 9 per gram)
@@ -130,33 +148,20 @@ const macros = computed(() => {
   ]
 })
 
-// Sodium, saturated fat and trans fat against the daily limit
-const limitBars = computed(() => {
-  const bars = [
-    { name: 'Sodium', value: totals.value.sodium, limit: dailyLimits.sodium, unit: 'mg' },
-    { name: 'Saturated fat', value: totals.value.saturatedFat, limit: dailyLimits.saturatedFat, unit: 'g' },
-    { name: 'Trans fat', value: totals.value.transFat, limit: dailyLimits.transFat, unit: 'g' },
-  ]
-
-  return bars.map((bar) => {
-    const percent = (bar.value / bar.limit) * 100
-    const show = bar.unit === 'mg' ? whole : oneDecimal
-    return {
-      name: bar.name,
-      valueText: `${show(bar.value)} ${bar.unit}`,
-      limitText: `${show(bar.limit)} ${bar.unit}`,
-      percent: Math.min(percent, 100),
-      // green = fine, orange = getting close, red = over the limit
-      level: percent > 100 ? 'over' : percent >= 75 ? 'close' : 'ok',
-    }
-  })
-})
+// Sodium, saturated fat and trans fat: just the amounts, no limits
+const extras = computed(() => [
+  { name: 'Sodium', value: `${whole(totals.value.sodium)} mg` },
+  { name: 'Saturated fat', value: `${oneDecimal(totals.value.saturatedFat)} g` },
+  { name: 'Trans fat', value: `${oneDecimal(totals.value.transFat)} g` },
+])
 </script>
 
 <template>
   <div class="plan-page">
     <h1 class="plan-title">Your meal plan, all in one place</h1>
-    <p class="plan-subtitle">Review your selections and see the combined nutrition.</p>
+    <p class="plan-subtitle">
+      Review your selections, choose your servings and see the combined nutrition.
+    </p>
 
     <div class="plan-grid">
       <!-- selected recipes -->
@@ -164,7 +169,7 @@ const limitBars = computed(() => {
         <div class="plan-card-header">
           <div>
             <h2>Selected recipes</h2>
-            <p>{{ selectedRecipes.length }} recipes</p>
+            <p>{{ selectedRecipes.length }} recipes · {{ totalServings }} servings</p>
           </div>
           <button type="button" class="plan-add-button" @click="$emit('browse')">Add more</button>
         </div>
@@ -173,23 +178,43 @@ const limitBars = computed(() => {
           You have not picked any recipes yet. Use the + button on a recipe to add it.
         </p>
 
-        <ul v-else class="plan-list">
-          <li v-for="recipe in selectedRecipes" :key="recipe.id" class="plan-item">
-            <img :src="recipe.image || '/images/default-recipe.svg'" alt="" class="plan-thumb" />
-            <button type="button" class="plan-name" @click="$emit('open', recipe.id)">
-              <strong>{{ recipe.title }}</strong>
-              <span v-if="recipe.kcal">{{ recipe.kcal }} kcal</span>
-            </button>
-            <button
-              type="button"
-              class="plan-remove"
-              aria-label="Remove recipe"
-              @click="$emit('remove', recipe.id)"
-            >
-              ×
-            </button>
-          </li>
-        </ul>
+        <template v-else>
+          <ul class="plan-list">
+            <li v-for="recipe in selectedRecipes" :key="recipe.id" class="plan-item">
+              <img :src="recipe.image || '/images/default-recipe.svg'" alt="" class="plan-thumb" />
+              <button type="button" class="plan-name" @click="$emit('open', recipe.id)">
+                <strong>{{ recipe.title }}</strong>
+                <span v-if="recipe.kcal">{{ recipe.kcal }} kcal per serving</span>
+              </button>
+
+              <div class="plan-servings" role="group" :aria-label="`Servings of ${recipe.title}`">
+                <button type="button" aria-label="Fewer servings" :disabled="servingsOf(recipe.id) <= MIN_SERVINGS"
+                  @click="changeServings(recipe.id, -1)">
+                  −
+                </button>
+                <span aria-live="polite">{{ servingsOf(recipe.id) }}</span>
+                <button type="button" aria-label="More servings" :disabled="servingsOf(recipe.id) >= MAX_SERVINGS"
+                  @click="changeServings(recipe.id, 1)">
+                  +
+                </button>
+              </div>
+
+              <button type="button" class="plan-remove" aria-label="Remove recipe" @click="$emit('remove', recipe.id)">
+                ×
+              </button>
+            </li>
+          </ul>
+
+          <div class="plan-total">
+            <span>Total cooking time</span>
+            <strong>{{ formatMinutes(totalMinutes) }}</strong>
+          </div>
+
+          <button type="button" class="primary-button plan-pdf-button" :disabled="loadingNutrition || !!nutritionError"
+            @click="showPdf = true">
+            Download PDF
+          </button>
+        </template>
       </section>
 
       <!-- nutrition overview -->
@@ -197,7 +222,7 @@ const limitBars = computed(() => {
         <div class="plan-card-header">
           <div>
             <h2>Nutrition overview</h2>
-            <p>Combined totals · {{ selectedRecipes.length }} recipes</p>
+            <p>Combined totals · {{ totalServings }} servings</p>
           </div>
         </div>
 
@@ -208,20 +233,11 @@ const limitBars = computed(() => {
         <p v-else-if="loadingNutrition" class="plan-empty" role="status">Loading nutrition...</p>
 
         <template v-else>
-          <!-- calories ring + protein / carbs / fat -->
           <div class="nutrition-top">
             <div class="ring">
               <svg viewBox="0 0 100 100" class="ring-svg" aria-hidden="true">
                 <circle cx="50" cy="50" r="45" class="ring-track" />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="45"
-                  class="ring-fill"
-                  transform="rotate(-90 50 50)"
-                  :stroke-dasharray="ringLength"
-                  :stroke-dashoffset="ringOffset"
-                />
+                <circle cx="50" cy="50" r="45" class="ring-fill" />
               </svg>
               <div class="ring-text">
                 <strong>{{ whole(totals.calories) }}</strong>
@@ -236,36 +252,29 @@ const limitBars = computed(() => {
                 </span>
               </div>
               <div class="macro-bar">
-                <div
-                  v-for="macro in macros"
-                  :key="macro.name"
-                  :class="['macro-part', macro.color]"
-                  :style="{ width: macro.percent + '%' }"
-                ></div>
+                <div v-for="macro in macros" :key="macro.name" :class="['macro-part', macro.color]"
+                  :style="{ width: macro.percent + '%' }"></div>
               </div>
             </div>
           </div>
 
-          <!-- sodium, saturated fat, trans fat -->
-          <div v-for="bar in limitBars" :key="bar.name" class="limit-row">
-            <div class="limit-top">
-              <span>{{ bar.name }}</span>
-              <span :class="['limit-value', bar.level]">
-                {{ bar.valueText }} <small>/ {{ bar.limitText }}</small>
-              </span>
-            </div>
-            <div class="bar-track">
-              <div :class="['bar-fill', bar.level]" :style="{ width: bar.percent + '%' }"></div>
+          <div class="extras">
+            <div v-for="item in extras" :key="item.name" class="extra-box">
+              <strong>{{ item.value }}</strong>
+              <span>{{ item.name }}</span>
             </div>
           </div>
 
           <p v-if="recipesWithoutData.length" class="plan-note">
-            No nutrition saved for: {{ recipesWithoutData.map((recipe) => recipe.title).join(', ') }}.
+            No nutrition saved for: {{recipesWithoutData.map((recipe) => recipe.title).join(', ')}}.
           </p>
-          <p class="plan-note">Estimates are based on one serving of each recipe.</p>
+          <p class="plan-note">Estimates are based on the servings you choose.</p>
         </template>
       </section>
     </div>
+
+    <PlanPdfModal v-if="showPdf" :items="pdfItems" :totals="totals" :total-minutes="totalMinutes"
+      @close="showPdf = false" />
   </div>
 </template>
 
