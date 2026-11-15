@@ -1,0 +1,199 @@
+/* the window on screen */
+.pdf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(20, 35, 27, 0.55);
+}
+
+.pdf-modal {
+  width: 100%;
+  max-width: 460px;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 24px;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+}
+
+.pdf-modal h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.pdf-text {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.pdf-list {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.pdf-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.pdf-list span {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.pdf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.pdf-cancel {
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.pdf-actions .primary-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* the PDF sheet: hidden on screen, shown when printing */
+.pdf-sheet {
+  display: none;
+}
+
+.pdf-header h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.pdf-header p,
+.pdf-meta {
+  margin: 2px 0 10px;
+  font-size: 12px;
+  color: #6b7570;
+}
+
+.pdf-summary {
+  margin-bottom: 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e3e3dd;
+}
+
+.pdf-summary p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pdf-summary h2,
+.pdf-columns h3 {
+  margin: 12px 0 6px;
+  font-size: 14px;
+}
+
+.pdf-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+
+.pdf-stats div {
+  min-width: 90px;
+  padding: 8px 10px;
+  background: #f5f4ef;
+  border-radius: 8px;
+}
+
+.pdf-stats strong {
+  display: block;
+  font-size: 14px;
+}
+
+.pdf-stats span {
+  font-size: 10px;
+  color: #6b7570;
+}
+
+.pdf-recipe h2 {
+  margin: 8px 0 0;
+  font-size: 22px;
+}
+
+.pdf-photo {
+  width: 100%;
+  max-height: 210px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.pdf-description {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.pdf-columns {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 24px;
+}
+
+.pdf-columns ul,
+.pdf-columns ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.pdf-columns li {
+  margin-bottom: 5px;
+  break-inside: avoid;
+}
+
+.pdf-footnote {
+  margin-top: 18px;
+  font-size: 10px;
+  color: #6b7570;
+}
+
+@media print {
+  .pdf-overlay {
+    display: none;
+  }
+
+  .pdf-sheet {
+    display: block;
+    color: #14231b;
+    font-family: var(--font-main);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* every recipe after the first starts on a new page */
+  .pdf-recipe + .pdf-recipe {
+    break-before: page;
+  }
+}
+
+@page {
+  margin: 14mm;
+}
