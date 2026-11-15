@@ -5,14 +5,26 @@ import { readJson, writeJson } from '@/lib/storage'
 import { whole, oneDecimal, formatMinutes, type Totals } from '@/lib/format'
 import PlanPdfModal from '@/components/PlanPdfModal.vue'
 import type { Recipe } from '@/components/RecipeCard.vue'
+import {
+  buildShoppingList,
+  shoppingText,
+  toRecipeIngredients,
+  type IngredientRow,
+  type RecipeIngredients,
+} from '@/lib/shopping'
 
-const props = defineProps<{ recipes: Recipe[]; selectedIds: number[] }>()
+const props = defineProps<{
+  recipes: Recipe[]
+  selectedIds: number[]
+  haveIngredients?: string[]
+}>()
 defineEmits<{ remove: [id: number]; open: [id: number]; browse: [] }>()
 
 // nutrition of ONE serving of a recipe, as saved in the database
 type RecipeNutrition = Totals & { hasData: boolean }
 
 const nutritionById = ref<Record<number, RecipeNutrition>>({})
+const ingredientsById = ref<Record<number, RecipeIngredients>>({})
 const loadingNutrition = ref(false)
 const nutritionError = ref('')
 let requestNumber = 0
@@ -68,6 +80,7 @@ async function loadNutrition(ids: number[]) {
 
   if (!ids.length) {
     nutritionById.value = {}
+    ingredientsById.value = {}
     loadingNutrition.value = false
     return
   }
@@ -77,7 +90,9 @@ async function loadNutrition(ids: number[]) {
 
   const { data, error } = await supabase
     .from('recipes')
-    .select('id, calories, protein_g, carbs_g, fat_g, sodium_mg, saturated_fat_g, trans_fat_g')
+    .select(
+      'id, servings, calories, protein_g, carbs_g, fat_g, sodium_mg, saturated_fat_g, trans_fat_g, recipe_ingredients(quantity, unit, ingredients(name, ingredient_categories(name)))',
+    )
     .in('id', ids)
 
   // the picks changed while we waited: this answer is old, ignore it
@@ -103,6 +118,13 @@ async function loadNutrition(ids: number[]) {
         saturatedFat: Number(row.saturated_fat_g ?? 0),
         transFat: Number(row.trans_fat_g ?? 0),
       },
+    ]),
+  )
+
+  ingredientsById.value = Object.fromEntries(
+    (data ?? []).map((row) => [
+      row.id,
+      toRecipeIngredients(row.servings, (row.recipe_ingredients ?? []) as unknown as IngredientRow[]),
     ]),
   )
 }
@@ -134,6 +156,29 @@ const recipesWithoutData = computed(() =>
   selectedRecipes.value.filter((recipe) => !nutritionById.value[recipe.id]?.hasData),
 )
 
+// Shopping list: only what the user did NOT select, for the servings chosen
+const shopping = computed(() =>
+  buildShoppingList(
+    selectedRecipes.value.flatMap((recipe) => {
+      const ingredients = ingredientsById.value[recipe.id]
+      return ingredients ? [{ ingredients, servings: servingsOf(recipe.id) }] : []
+    }),
+    props.haveIngredients,
+  ),
+)
+
+const copied = ref(false)
+
+async function copyList() {
+  try {
+    await navigator.clipboard.writeText(shoppingText(shopping.value.groups))
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    // clipboard blocked by the browser: nothing to do
+  }
+}
+
 // Protein / carbs / fat bar: share of the calories (protein 4, carbs 4, fat 9 per gram)
 const macros = computed(() => {
   const protein = totals.value.protein * 4
@@ -146,6 +191,17 @@ const macros = computed(() => {
     { name: 'Carbs', grams: oneDecimal(totals.value.carbs), percent: (carbs / all) * 100, color: 'carbs' },
     { name: 'Fat', grams: oneDecimal(totals.value.fat), percent: (fat / all) * 100, color: 'fat' },
   ]
+})
+
+// The ring is cut into three parts, one per macro. pathLength="100" lets us use percentages directly.
+const ringParts = computed(() => {
+  let used = 0
+  return macros.value.map((macro) => {
+    const length = Math.max(macro.percent - 1.5, 0) // small gap between the parts
+    const part = { color: macro.color, dash: `${length} ${100 - length}`, offset: -used }
+    used += macro.percent
+    return part
+  })
 })
 
 // Sodium, saturated fat and trans fat: just the amounts, no limits
@@ -237,7 +293,9 @@ const extras = computed(() => [
             <div class="ring">
               <svg viewBox="0 0 100 100" class="ring-svg" aria-hidden="true">
                 <circle cx="50" cy="50" r="45" class="ring-track" />
-                <circle cx="50" cy="50" r="45" class="ring-fill" />
+                <circle v-for="part in ringParts" :key="part.color" cx="50" cy="50" r="45" pathLength="100"
+                  :class="['ring-part', part.color]" :stroke-dasharray="part.dash" :stroke-dashoffset="part.offset"
+                  transform="rotate(-90 50 50)" />
               </svg>
               <div class="ring-text">
                 <strong>{{ whole(totals.calories) }}</strong>
@@ -245,17 +303,14 @@ const extras = computed(() => [
               </div>
             </div>
 
-            <div class="macros">
-              <div class="macro-legend">
-                <span v-for="macro in macros" :key="macro.name">
-                  <i :class="['dot', macro.color]"></i>{{ macro.name }} {{ macro.grams }}g
-                </span>
-              </div>
-              <div class="macro-bar">
-                <div v-for="macro in macros" :key="macro.name" :class="['macro-part', macro.color]"
-                  :style="{ width: macro.percent + '%' }"></div>
-              </div>
-            </div>
+            <ul class="macro-list">
+              <li v-for="macro in macros" :key="macro.name">
+                <i :class="['dot', macro.color]"></i>
+                <span>{{ macro.name }}</span>
+                <strong>{{ macro.grams }} g</strong>
+                <small>{{ Math.round(macro.percent) }}%</small>
+              </li>
+            </ul>
           </div>
 
           <div class="extras">
@@ -268,9 +323,53 @@ const extras = computed(() => [
           <p v-if="recipesWithoutData.length" class="plan-note">
             No nutrition saved for: {{recipesWithoutData.map((recipe) => recipe.title).join(', ')}}.
           </p>
-          <p class="plan-note">Estimates are based on the servings you choose.</p>
+          <p class="plan-note">
+            Macro percentages are the share of calories. Estimates are based on the servings you choose.
+          </p>
         </template>
       </section>
+
+      <!-- shopping list -->
+      <section class="plan-card plan-shopping">
+        <div class="plan-card-header">
+          <div>
+            <h2>Shopping list</h2>
+            <p>Ingredients you did not select · for your servings</p>
+          </div>
+          <button type="button" class="plan-add-button" :disabled="!shopping.groups.length" @click="copyList">
+            {{ copied ? 'Copied' : 'Copy' }}
+          </button>
+        </div>
+
+        <p v-if="!selectedRecipes.length" class="plan-empty">Pick some recipes to build your list.</p>
+        <p v-else-if="nutritionError" class="plan-empty" role="alert">Could not load the ingredients.</p>
+        <p v-else-if="loadingNutrition" class="plan-empty" role="status">Loading ingredients...</p>
+
+        <template v-else>
+          <p v-if="!haveIngredients?.length" class="plan-hint">
+            You have not selected any ingredients on Find recipes, so everything is listed.
+          </p>
+          <p v-else-if="!shopping.groups.length" class="plan-empty">
+            You already have everything for these recipes.
+          </p>
+
+          <div v-for="group in shopping.groups" :key="group.category" class="shop-group">
+            <h3>{{ group.category }} <small>{{ group.items.length }}</small></h3>
+            <ul>
+              <li v-for="item in group.items" :key="item.name">
+                <span>{{ item.name }}</span>
+                <span v-if="item.amount" class="shop-amount">{{ item.amount }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <p v-if="haveIngredients?.length && shopping.skipped" class="plan-hint">
+            {{ shopping.skipped }} {{ shopping.skipped === 1 ? 'ingredient is' : 'ingredients are' }} left
+            out because you selected {{ shopping.skipped === 1 ? 'it' : 'them' }}.
+          </p>
+        </template>
+      </section>
+
     </div>
 
     <PlanPdfModal v-if="showPdf" :items="pdfItems" :totals="totals" :total-minutes="totalMinutes"
