@@ -28,6 +28,7 @@ const props = defineProps<{
   ingredients?: Ingredients[]
   mealtimes?: Mealtime[]
   equipment?: Equipment[]
+  initial?: Filters
 }>()
 
 const emit = defineEmits<{ findMatches: [filters: Filters] }>()
@@ -44,9 +45,10 @@ const equipmentOptions = computed(() => props.equipment?.map((equipment) => equi
 
 // What the user has picked
 const ingredientSearch = ref('')
-const pickedIngredients = ref<string[]>([])
-const pickedMealtime = ref<string | null>(null)
-const pickedEquipment = ref<string[]>([])
+// What the user has picked (starts from the saved picks)
+const pickedIngredients = ref<string[]>([...(props.initial?.ingredients ?? [])])
+const pickedMealtime = ref<string | null>(props.initial?.mealtime ?? null)
+const pickedEquipment = ref<string[]>([...(props.initial?.equipment ?? [])])
 const showAllEquipment = ref(false)
 const showAllCategories = ref(false)
 

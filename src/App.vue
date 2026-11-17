@@ -18,6 +18,7 @@ import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 import SuggestRecipe from '@/components/SuggestRecipe.vue'
 import PlanMeals from '@/components/PlanMeals.vue'
+import { readJson, writeJson } from '@/lib/storage'
 
 const recipes = ref<Recipe[]>([])
 const allRecipes = ref<Recipe[]>([])
@@ -25,11 +26,25 @@ const recipeFiltersById = ref<Record<number, Filters>>({})
 const ingredientsCategories = ref<Ingredients[]>([])
 const mealtimes = ref<Mealtime[]>([])
 const equipmentOptions = ref<Equipment[]>([])
-const activeFilters = ref<Filters>({
-  ingredients: [],
-  mealtime: null,
-  equipment: [],
-})
+
+const FILTERS_KEY = 'planbite-filters'
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function loadFilters(): Filters {
+  const saved = readJson<Record<string, unknown> | null>(FILTERS_KEY, null)
+  return {
+    ingredients: strings(saved?.ingredients),
+    mealtime: typeof saved?.mealtime === 'string' ? saved.mealtime : null,
+    equipment: strings(saved?.equipment),
+  }
+}
+
+const activeFilters = ref<Filters>(loadFilters())
+watch(activeFilters, (filters) => writeJson(FILTERS_KEY, filters), { deep: true })
+
 const searchQuery = ref('')
 const ratingStats = ref<Record<number, RatingStats>>({}) // average + count per recipe id
 
@@ -62,7 +77,16 @@ router.isReady().then(() => {
 const viewedId = computed(() => (route.name === 'recipe' ? Number(route.params.id) : null))
 const isRecipePage = computed(() => viewedId.value !== null)
 const recipesLoaded = ref(false) // lets us tell "still loading" from "recipe not found"
-const selectedIds = ref<number[]>([]) // recipes chosen with the + buttons
+
+const SELECTED_KEY = 'planbite-selected'
+
+function loadSelected(): number[] {
+  const saved = readJson<unknown>(SELECTED_KEY, [])
+  return Array.isArray(saved) ? saved.filter((id): id is number => Number.isInteger(id)) : []
+}
+
+const selectedIds = ref<number[]>(loadSelected())
+watch(selectedIds, (ids) => writeJson(SELECTED_KEY, ids), { deep: true })
 
 // Look in the ranked list first, so the details page also gets the match info
 const viewedRecipe = computed(
@@ -108,6 +132,11 @@ function toggleSelect(id: number) {
 
 // Nav bar links: go to the home page first if a recipe is open, then scroll to the section
 async function goToSection(section: 'search' | 'match' | 'suggest' | 'plan') {
+  if (section === 'suggest') {
+    await router.push({ name: 'suggest-recipe' })
+    return
+  }
+
   if (section === 'plan') {
     await router.push({ name: 'plan' })
     return
@@ -211,6 +240,7 @@ onMounted(async () => {
   if (error) {
     console.error('Could not load recipes:', error.message)
     recipesLoaded.value = true
+    if (hasActiveFilters.value) rankRecipes()
     return
   }
 
@@ -222,6 +252,9 @@ onMounted(async () => {
     kcal: row.calories,
   }))
   recipes.value = allRecipes.value
+
+  selectedIds.value = selectedIds.value.filter((id) => allRecipes.value.some((r) => r.id === id))
+
   recipesLoaded.value = true
 
   await loadRecipeFilters()
@@ -417,67 +450,32 @@ function readNestedNames(value: unknown, relationName: string): string[] {
 
   <!-- public site: shown once the router has read the address (avoids a flash on /admin) -->
   <template v-else-if="routerReady">
-    <NavBar
-      :selected-count="selectedIds.length"
-      :on-recipe-page="isRecipePage"
-      :on-plan-page="isPlanPage"
-      @home="goHome"
-      @goto="goToSection"
-    />
+    <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" :on-plan-page="isPlanPage"
+      :on-suggest-page="isSuggestPage" @home="goHome" @goto="goToSection" />
 
     <!-- Suggest Recipe page -->
-    <SuggestRecipe
-      v-if="isSuggestPage"
-      :ingredients="ingredientsCategories"
-      :mealtimes="mealtimes"
-      :equipment="equipmentOptions"
-      @submitted="goHome"
-    />
+    <SuggestRecipe v-if="isSuggestPage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
+      :equipment="equipmentOptions" @submitted="goHome" />
 
     <!-- Plan meals page -->
-    <PlanMeals
-      v-else-if="isPlanPage"
-      :recipes="allRecipes"
-      :selected-ids="selectedIds"
-      @remove="toggleSelect"
-      @open="viewRecipe"
-      @browse="goHome"
-    />
+    <PlanMeals v-else-if="isPlanPage" :recipes="allRecipes" :selected-ids="selectedIds"
+      :have-ingredients="haveIngredients" @remove="toggleSelect" @open="viewRecipe" @browse="goHome" />
 
     <!-- Home/Recipe pages -->
     <template v-else>
       <HeroSection v-show="!isRecipePage" v-model="searchQuery" @search="scrollToResults" />
 
       <div class="main-layout">
-        <MatchFilter
-          id="match-filter"
-          v-show="!isRecipePage"
-          :ingredients="ingredientsCategories"
-          :mealtimes="mealtimes"
-          :equipment="equipmentOptions"
-          @find-matches="findMatches"
-        />
+        <MatchFilter id="match-filter" v-show="!isRecipePage" :ingredients="ingredientsCategories"
+          :mealtimes="mealtimes" :equipment="equipmentOptions" :initial="activeFilters" @find-matches="findMatches" />
 
-        <RecipeDetail
-          v-if="viewedRecipe"
-          :recipe="viewedRecipe"
-          :selected-ids="selectedIds"
-          :match-percent="viewedRecipe.matchPercent"
-          :have-ingredients="haveIngredients"
-          :have-equipment="haveEquipment"
-          :rating-stats="ratingStats[viewedRecipe.id]"
-          @toggle-select="toggleSelect"
-          @rated="loadRatingStats"
-          @back="goBack"
-        />
+        <RecipeDetail v-if="viewedRecipe" :recipe="viewedRecipe" :selected-ids="selectedIds"
+          :match-percent="viewedRecipe.matchPercent" :have-ingredients="haveIngredients" :have-equipment="haveEquipment"
+          :rating-stats="ratingStats[viewedRecipe.id]" @toggle-select="toggleSelect" @rated="loadRatingStats"
+          @back="goBack" />
 
         <!-- opened by address (/recipe/12) before the recipes arrived, or the id does not exist -->
-        <p
-          v-else-if="isRecipePage"
-          class="recipes-subtitle"
-          style="grid-column: 1 / -1"
-          role="status"
-        >
+        <p v-else-if="isRecipePage" class="recipes-subtitle" style="grid-column: 1 / -1" role="status">
           <template v-if="!recipesLoaded">Loading recipe...</template>
           <template v-else>
             We could not find this recipe.
@@ -508,15 +506,9 @@ function readNestedNames(value: unknown, relationName: string): string[] {
           <p v-else-if="!visibleRecipes.length" class="recipes-subtitle">{{ emptyMessage }}</p>
 
           <div class="recipe-grid" :class="{ 'is-loading': isRanking }">
-            <RecipeCard
-              v-for="recipe in visibleRecipes"
-              :key="recipe.id"
-              :recipe="recipe"
-              :selected="selectedIds.includes(recipe.id)"
-              :rating="ratingStats[recipe.id]"
-              @open="viewRecipe"
-              @toggle-select="toggleSelect"
-            />
+            <RecipeCard v-for="recipe in visibleRecipes" :key="recipe.id" :recipe="recipe"
+              :selected="selectedIds.includes(recipe.id)" :rating="ratingStats[recipe.id]" @open="viewRecipe"
+              @toggle-select="toggleSelect" />
           </div>
         </section>
       </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ selectedCount: number; onRecipePage?: boolean; onPlanPage?: boolean }>()
+defineProps<{ selectedCount: number; onRecipePage?: boolean; onPlanPage?: boolean; onSuggestPage?: boolean }>()
 defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest' | 'plan'] }>()
 </script>
 
@@ -12,25 +12,17 @@ defineEmits<{ home: []; goto: [section: 'search' | 'match' | 'suggest' | 'plan']
       </a>
 
       <nav class="nav-links" aria-label="Main">
-        <a
-          href="/"
-          :class="{ active: !onRecipePage && !onPlanPage }"
-          @click.prevent="$emit('goto', 'search')"
-          >Find recipes</a
-        >
-        <a href="/plan" :class="{ active: onPlanPage }" @click.prevent="$emit('goto', 'plan')"
-          >Plan meals</a
-        >
-        <a href="/suggest" @click.prevent="$emit('goto', 'suggest')">Suggest a recipe</a>
+        <a href="/" :class="{ active: !onRecipePage && !onPlanPage && !onSuggestPage }"
+          @click.prevent="$emit('goto', 'search')">Find
+          recipes</a>
+        <a href="/plan" :class="{ active: onPlanPage }" @click.prevent="$emit('goto', 'plan')">Plan meals</a>
+        <a href="/suggest" :class="{ active: onSuggestPage }" @click.prevent="$emit('goto', 'suggest')">Suggest a
+          recipe</a>
       </nav>
 
       <div class="nav-right">
         <span class="nav-note">No sign-up required</span>
-        <button
-          class="primary-button nav-selected-button"
-          type="button"
-          @click="$emit('goto', 'plan')"
-        >
+        <button class="primary-button nav-selected-button" type="button" @click="$emit('goto', 'plan')">
           Selected · {{ selectedCount }}
         </button>
       </div>
