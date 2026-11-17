@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import type { Ingredients, Mealtime, Equipment } from './MatchFilter.vue'
+import LogoAnimation from '@/components/LogoAnimation.vue'
 
 interface Props {
   ingredients?: Ingredients[]
@@ -10,10 +11,6 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {})
-
-const emit = defineEmits<{
-  submitted: []
-}>()
 
 // Form state
 const recipeName = ref('')
@@ -29,7 +26,7 @@ const submitError = ref('')
 const showAllIngredients = ref(false)
 const isDuplicateRecipeName = ref(false)
 const isCheckingRecipeName = ref(false)
-const duplicateCheckTimeout = ref<NodeJS.Timeout | null>(null)
+const duplicateCheckTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 
 // Common units for cooking (must match the unit check constraint in the database)
 const COMMON_UNITS = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
@@ -73,7 +70,9 @@ const searchResults = computed(() => {
 
   return allIngredients.value
     .filter(
-      (ing) => ing.name.toLowerCase().includes(text) && !selectedIngredients.value.includes(ing.id),
+      (ing) =>
+        ing.name.toLowerCase().includes(text) &&
+        !selectedIngredients.value.some((selected) => selected.id === ing.id),
     )
     .slice(0, 8)
 })
@@ -304,6 +303,17 @@ const hasDescriptionError = computed(() => {
   return submitError.value.length > 0 && !description.value.trim()
 })
 
+// Progress list in the side card: the required parts, ticked as the user fills them in
+const checklist = computed(() => [
+  { label: 'Recipe name', done: recipeName.value.trim().length > 0 && !isDuplicateRecipeName.value },
+  { label: 'Mealtime', done: selectedMealtime.value !== null },
+  { label: 'Description', done: description.value.trim().length > 0 },
+  { label: 'Ingredients', done: selectedIngredients.value.length > 0 },
+  { label: 'Equipment', done: selectedEquipment.value.length > 0 },
+  { label: 'Cooking method', done: stepsToText().trim().length > 0 },
+])
+const doneCount = computed(() => checklist.value.filter((item) => item.done).length)
+
 // Submit form using the submit_suggestion stored procedure
 async function submitSuggestion() {
   const errors = getValidationErrors()
@@ -374,11 +384,6 @@ async function submitSuggestion() {
     steps.value = ['']
     ingredientSearch.value = ''
     clearImage()
-
-    // Wait a moment then emit the submitted event
-    setTimeout(() => {
-      emit('submitted')
-    }, 1500)
   } catch (error) {
     submitError.value = `An unexpected error occurred: ${error}`
   } finally {
@@ -388,379 +393,217 @@ async function submitSuggestion() {
 </script>
 
 <template>
-  <div class="suggest-recipe-page">
-    <div class="suggest-recipe-container">
-      <div class="suggest-recipe-main">
-        <div class="page-section">
-          <div class="section-header">
-            <h1>Share a recipe idea</h1>
-            <p class="section-subtitle">
-              Know a meal PlanBite should include? Suggest it without creating an account.
-            </p>
+  <div class="suggest-page">
+    <!-- header: title on the left, the PlanBite animation on the right (same as the home page) -->
+    <header class="suggest-hero">
+      <div>
+        <p class="suggest-tag"><span class="suggest-dot" /> Help us grow the recipe library</p>
+        <h1>Share a recipe idea</h1>
+        <p class="suggest-subtitle">
+          Know a meal PlanBite should include? Suggest it without creating an account. An
+          administrator reviews every suggestion before it is published.
+        </p>
+      </div>
+      <LogoAnimation class="suggest-logo" />
+    </header>
+
+    <div class="suggest-layout">
+      <div class="suggest-form">
+        <!-- 1. basics -->
+        <section class="step-card">
+          <h2 class="step-title"><span class="step-badge">1</span> The basics</h2>
+          <p class="step-hint">A clear name and a short description help us test your idea.</p>
+
+          <div class="form-row">
+            <div class="form-group" :class="{ 'has-error': hasRecipeNameError }">
+              <label for="recipe-name">Recipe name <span class="required-star">*</span></label>
+              <input id="recipe-name" v-model="recipeName" type="text" placeholder="e.g. Smoky chickpea stew"
+                class="form-input" />
+              <p v-if="isCheckingRecipeName" class="field-note">Checking recipe name...</p>
+              <p v-else-if="isDuplicateRecipeName" class="field-note field-note-error">
+                A recipe with this name already exists.
+              </p>
+            </div>
+
+            <div class="form-group" :class="{ 'has-error': hasMealtimeError }">
+              <label for="mealtime">Mealtime <span class="required-star">*</span></label>
+              <select v-model.number="selectedMealtime" id="mealtime" class="form-input">
+                <option :value="null" disabled>Select a mealtime</option>
+                <option v-for="mealtime in mealtimes" :key="mealtime.id" :value="mealtime.id">
+                  {{ mealtime.name }}
+                </option>
+              </select>
+            </div>
           </div>
 
-          <div class="recipe-form-card">
-            <div class="form-section">
-              <h2>Recipe details</h2>
-              <p class="form-description">Tell us enough for the kitchen team to evaluate it.</p>
+          <div class="form-group" :class="{ 'has-error': hasDescriptionError }">
+            <label for="description">Description <span class="required-star">*</span></label>
+            <textarea id="description" v-model="description"
+              placeholder="What makes the recipe special? Mention servings and any substitutions."
+              class="form-textarea"></textarea>
+          </div>
+        </section>
 
-              <!-- Recipe Name -->
-              <div class="form-group" :class="{ 'form-group-error': hasRecipeNameError }">
-                <label for="recipe-name">
-                  Recipe name
-                  <span class="required-star">*</span>
-                </label>
-                <input
-                  id="recipe-name"
-                  v-model="recipeName"
-                  type="text"
-                  placeholder="e.g. Smoky chickpea stew"
-                  class="form-input"
-                />
-                <!-- Duplicate check feedback -->
-                <div v-if="isCheckingRecipeName" class="checking-message">
-                  🔍 Checking recipe name...
-                </div>
-                <div
-                  v-if="isDuplicateRecipeName && !isCheckingRecipeName"
-                  class="duplicate-warning"
-                >
-                  ⚠️ A recipe with this name already exists
-                </div>
-              </div>
+        <!-- 2. ingredients -->
+        <section class="step-card" :class="{ 'has-error': hasIngredientsError }">
+          <h2 class="step-title">
+            <span class="step-badge">2</span> Ingredients <span class="required-star">*</span>
+            <span v-if="selectedIngredients.length" class="count-tag">
+              {{ selectedIngredients.length }} selected
+            </span>
+          </h2>
+          <p class="step-hint">
+            Pick from our library so PlanBite can match your recipe with what people have at home.
+          </p>
 
-              <!-- Mealtime -->
-              <div class="form-group" :class="{ 'form-group-error': hasMealtimeError }">
-                <label for="mealtime">
-                  Mealtime
-                  <span class="required-star">*</span>
-                </label>
-                <select v-model.number="selectedMealtime" id="mealtime" class="form-input">
-                  <option :value="null" disabled>Select a mealtime</option>
-                  <option v-for="mealtime in mealtimes" :key="mealtime.id" :value="mealtime.id">
-                    {{ mealtime.name }}
-                  </option>
-                </select>
-              </div>
+          <input v-model="ingredientSearch" type="text" placeholder="Search ingredient..." class="form-input" />
 
-              <!-- Ingredients -->
-              <div class="form-group" :class="{ 'form-group-error': hasIngredientsError }">
-                <label>
-                  Choose existing ingredients
-                  <span class="required-star">*</span>
-                </label>
+          <div v-if="searchResults.length > 0" class="search-results">
+            <button v-for="ing in searchResults" :key="ing.id" type="button" class="search-result-item"
+              @click="addIngredient(ing.id)">
+              + {{ ing.name }}
+            </button>
+          </div>
 
-                <!-- Search input -->
-                <input
-                  v-model="ingredientSearch"
-                  type="text"
-                  placeholder="Search ingredient..."
-                  class="form-input ingredient-search-input"
-                />
-
-                <!-- Search results dropdown -->
-                <div v-if="searchResults.length > 0" class="search-results">
-                  <button
-                    v-for="ing in searchResults"
-                    :key="ing.id"
-                    type="button"
-                    class="search-result-item"
-                    @click="addIngredient(ing.id)"
-                  >
-                    + {{ ing.name }}
-                  </button>
-                </div>
-
-                <!-- Selected ingredients with quantity and unit -->
-                <div v-if="selectedIngredients.length > 0" class="selected-ingredients-list">
-                  <div v-for="ing in selectedIngredients" :key="ing.id" class="ingredient-item">
-                    <div class="ingredient-name">
-                      {{ allIngredients.find((i) => i.id === ing.id)?.name ?? 'Unknown' }}
-                    </div>
-                    <div class="ingredient-inputs">
-                      <input
-                        type="number"
-                        :value="ing.quantity"
-                        @input="
-                          (e) =>
-                            updateIngredientQuantity(
-                              ing.id,
-                              parseFloat((e.target as HTMLInputElement).value),
-                            )
-                        "
-                        placeholder="Qty"
-                        min="0.1"
-                        step="0.1"
-                        class="quantity-input"
-                      />
-                      <select
-                        :value="ing.unit"
-                        @input="
-                          (e) => updateIngredientUnit(ing.id, (e.target as HTMLSelectElement).value)
-                        "
-                        class="unit-select"
-                      >
-                        <option value="">Select unit</option>
-                        <option v-for="unit in COMMON_UNITS" :key="unit" :value="unit">
-                          {{ unit }}
-                        </option>
-                      </select>
-                      <button
-                        type="button"
-                        class="remove-ingredient-btn"
-                        @click="removeIngredient(ing.id)"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Browse all ingredients by category -->
-                <div class="ingredients-browser">
-                  <div
-                    v-for="category in shownCategories"
-                    :key="category.name"
-                    class="ingredient-category"
-                  >
-                    <h4 class="category-name">{{ category.name }}</h4>
-                    <div class="category-items">
-                      <button
-                        v-for="ingredient in category.items"
-                        :key="ingredient.id"
-                        type="button"
-                        class="ingredient-button"
-                        :class="{
-                          active: selectedIngredients.some((ing) => ing.id === ingredient.id),
-                        }"
-                        @click="toggleIngredient(ingredient.id)"
-                      >
-                        <svg
-                          v-if="selectedIngredients.some((ing) => ing.id === ingredient.id)"
-                          width="12"
-                          height="12"
-                          viewBox="0 0 12 12"
-                          fill="none"
-                        >
-                          <path
-                            d="M10 2L4.5 8L2 5.5"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                        {{ ingredient.name }}
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Show more categories button -->
-                  <button
-                    v-if="hiddenCountCategories > 0"
-                    type="button"
-                    class="browse-more-button"
-                    @click="showAllIngredients = !showAllIngredients"
-                  >
-                    {{
-                      showAllIngredients
-                        ? 'Show less'
-                        : `Show ${hiddenCountCategories} more categories`
-                    }}
-                  </button>
-                </div>
-
-                <p v-if="selectedIngredients.length > 0" class="selected-count">
-                  {{ selectedIngredients.length }} selected
-                </p>
-              </div>
-
-              <!-- Equipment -->
-              <div class="form-group" :class="{ 'form-group-error': hasEquipmentError }">
-                <label>
-                  Required equipment
-                  <span class="required-star">*</span>
-                </label>
-                <div class="equipment-buttons">
-                  <button
-                    v-for="equipment in equipmentOptions"
-                    :key="equipment.id"
-                    type="button"
-                    class="equipment-button"
-                    :class="{ active: selectedEquipment.includes(equipment.id) }"
-                    @click="toggleEquipment(equipment.id)"
-                  >
-                    <svg
-                      v-if="selectedEquipment.includes(equipment.id)"
-                      width="14"
-                      height="14"
-                      viewBox="0 0 14 14"
-                      fill="none"
-                    >
-                      <path d="M12 3L5 10L2 7" stroke="currentColor" stroke-width="2" />
-                    </svg>
-                    {{ equipment.name }}
-                  </button>
-                </div>
-              </div>
-
-              <!-- Photo -->
-              <div class="form-group">
-                <label for="recipe-photo">Photo</label>
-                <input
-                  id="recipe-photo"
-                  ref="fileInput"
-                  type="file"
-                  class="file-input"
-                  accept="image/jpeg,image/png,image/webp"
-                  @change="chooseImage"
-                />
-                <p class="photo-hint">
-                  JPG, PNG or WebP, up to 5 MB. If you don't upload a photo, a default picture will
-                  be used.
-                </p>
-                <div class="image-preview">
-                  <img
-                    :src="imagePreview || defaultImage"
-                    alt="Recipe preview"
-                    class="preview-image"
-                  />
-                  <button
-                    v-if="imagePreview"
-                    type="button"
-                    class="cancel-button"
-                    @click="clearImage"
-                  >
-                    Remove photo
-                  </button>
-                </div>
-              </div>
-
-              <!-- Description -->
-              <div class="form-group" :class="{ 'form-group-error': hasDescriptionError }">
-                <label for="description">
-                  Description
-                  <span class="required-star">*</span>
-                </label>
-                <textarea
-                  id="description"
-                  v-model="description"
-                  placeholder="Describe what makes the recipe special, ingredients, servings, and any substitutions..."
-                  class="form-textarea"
-                ></textarea>
-              </div>
-
-              <!-- Cooking Steps -->
-              <div class="form-group">
-                <label>
-                  Cooking method
-                  <span class="required-star">*</span>
-                </label>
-                <p class="form-description">List each step of the cooking process.</p>
-                <div class="steps-container">
-                  <div v-for="(step, index) in steps" :key="index" class="step-row">
-                    <span class="step-number">{{ index + 1 }}.</span>
-                    <input
-                      v-model="steps[index]"
-                      type="text"
-                      :placeholder="`Step ${index + 1}...`"
-                      class="step-input form-input"
-                    />
-                    <button
-                      v-if="steps.length > 1"
-                      type="button"
-                      class="remove-step-btn"
-                      @click="removeStep(index)"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-                <button type="button" class="add-step-btn" @click="addStep">+ Add step</button>
-              </div>
-
-              <p class="form-note">
-                Please don't include personal information or copyrighted recipe text.
-              </p>
-
-              <!-- Messages -->
-              <div v-if="submitError" class="error-message">
-                {{ submitError }}
-              </div>
-              <div v-if="submitMessage" class="success-message">
-                {{ submitMessage }}
-              </div>
-
-              <!-- Review Note -->
-              <div class="review-note">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                  <path
-                    d="M8 1.5C4.41 1.5 1.5 4.41 1.5 8s2.91 6.5 6.5 6.5 6.5-2.91 6.5-6.5-2.91-6.5-6.5-6.5zm0 12c-3.03 0-5.5-2.47-5.5-5.5S4.97 2.5 8 2.5s5.5 2.47 5.5 5.5-2.47 5.5-5.5 5.5z"
-                    fill="currentColor"
-                  />
-                </svg>
-                Submissions are reviewed by a PlanBite administrator before publishing.
-              </div>
-
-              <!-- Submit Button -->
-              <button
-                type="button"
-                class="submit-button primary-button"
-                :disabled="isSubmitting"
-                @click="submitSuggestion"
-              >
-                {{ isSubmitting ? 'Submitting...' : 'Submit for review' }}
+          <!-- chosen ingredients with quantity and unit -->
+          <div v-if="selectedIngredients.length > 0" class="selected-ingredients-list">
+            <div v-for="ing in selectedIngredients" :key="ing.id" class="ingredient-item">
+              <span class="ingredient-name">
+                {{allIngredients.find((i) => i.id === ing.id)?.name ?? 'Unknown'}}
+              </span>
+              <input type="number" :value="ing.quantity" @input="
+                (e) =>
+                  updateIngredientQuantity(
+                    ing.id,
+                    parseFloat((e.target as HTMLInputElement).value),
+                  )
+              " placeholder="Qty" min="0.1" step="0.1" class="quantity-input" aria-label="Quantity" />
+              <select :value="ing.unit"
+                @input="(e) => updateIngredientUnit(ing.id, (e.target as HTMLSelectElement).value)" class="unit-select"
+                aria-label="Unit">
+                <option value="">Unit</option>
+                <option v-for="unit in COMMON_UNITS" :key="unit" :value="unit">{{ unit }}</option>
+              </select>
+              <button type="button" class="remove-btn" aria-label="Remove ingredient" @click="removeIngredient(ing.id)">
+                ×
               </button>
             </div>
           </div>
-        </div>
+
+          <!-- browse by category -->
+          <div class="ingredients-browser">
+            <div v-for="category in shownCategories" :key="category.name" class="ingredient-category">
+              <h3 class="category-name">{{ category.name }}</h3>
+              <div class="category-items">
+                <button v-for="ingredient in category.items" :key="ingredient.id" type="button" class="chip"
+                  :class="{ active: selectedIngredients.some((ing) => ing.id === ingredient.id) }"
+                  @click="toggleIngredient(ingredient.id)">
+                  <svg v-if="selectedIngredients.some((ing) => ing.id === ingredient.id)" width="12" height="12"
+                    viewBox="0 0 12 12" fill="none">
+                    <path d="M10 2L4.5 8L2 5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>
+                  {{ ingredient.name }}
+                </button>
+              </div>
+            </div>
+
+            <button v-if="hiddenCountCategories > 0" type="button" class="link-button"
+              @click="showAllIngredients = !showAllIngredients">
+              {{ showAllIngredients ? 'Show less' : `Show ${hiddenCountCategories} more categories` }}
+            </button>
+          </div>
+        </section>
+
+        <!-- 3. equipment -->
+        <section class="step-card" :class="{ 'has-error': hasEquipmentError }">
+          <h2 class="step-title">
+            <span class="step-badge">3</span> Equipment <span class="required-star">*</span>
+          </h2>
+          <p class="step-hint">What does someone need in their kitchen to cook it?</p>
+          <div class="category-items">
+            <button v-for="equipment in equipmentOptions" :key="equipment.id" type="button" class="chip chip-large"
+              :class="{ active: selectedEquipment.includes(equipment.id) }" @click="toggleEquipment(equipment.id)">
+              <svg v-if="selectedEquipment.includes(equipment.id)" width="14" height="14" viewBox="0 0 14 14"
+                fill="none">
+                <path d="M12 3L5 10L2 7" stroke="currentColor" stroke-width="2" />
+              </svg>
+              {{ equipment.name }}
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. method -->
+        <section class="step-card">
+          <h2 class="step-title">
+            <span class="step-badge">4</span> Cooking method <span class="required-star">*</span>
+          </h2>
+          <p class="step-hint">Keep each step short and in order.</p>
+
+          <div class="steps-container">
+            <div v-for="(step, index) in steps" :key="index" class="step-row">
+              <span class="step-number">{{ index + 1 }}</span>
+              <input v-model="steps[index]" type="text" :placeholder="`Step ${index + 1}...`"
+                class="form-input step-input" />
+              <button v-if="steps.length > 1" type="button" class="remove-btn" aria-label="Remove step"
+                @click="removeStep(index)">
+                ×
+              </button>
+            </div>
+          </div>
+          <button type="button" class="link-button" @click="addStep">+ Add step</button>
+        </section>
+
+        <!-- 5. photo -->
+        <section class="step-card">
+          <h2 class="step-title">
+            <span class="step-badge">5</span> Photo <span class="optional-tag">Optional</span>
+          </h2>
+
+          <div class="photo-row">
+            <img :src="imagePreview || defaultImage" alt="Recipe preview" class="preview-image" />
+            <div class="photo-controls">
+              <input id="recipe-photo" ref="fileInput" type="file" class="file-input"
+                accept="image/jpeg,image/png,image/webp" @change="chooseImage" />
+              <p class="photo-hint">
+                JPG, PNG or WebP, up to 5 MB. Without a photo, a default picture is used.
+              </p>
+              <button v-if="imagePreview" type="button" class="cancel-button" @click="clearImage">
+                Remove photo
+              </button>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <!-- Sidebar -->
-      <aside class="suggest-recipe-sidebar">
-        <div class="sidebar-card">
-          <div class="recipe-image">
-            <img src="/images/cooking_recipe_picture.png" alt="Cooking" class="image" />
+      <!-- progress + submit, stays on screen while the form scrolls -->
+      <aside class="suggest-side">
+        <div class="side-card">
+          <h3>Your suggestion</h3>
+          <p class="side-progress-text">
+            {{ doneCount }} of {{ checklist.length }} required parts done
+          </p>
+          <div class="progress" aria-hidden="true">
+            <div class="progress-fill" :style="{ width: (doneCount / checklist.length) * 100 + '%' }"></div>
           </div>
 
-          <h3 class="sidebar-title">What makes a useful suggestion?</h3>
-
-          <ul class="checklist">
-            <li class="checklist-item">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M13 3L6 10L3 7" stroke="#00d84a" stroke-width="2" stroke-linecap="round" />
-              </svg>
-              A clear name and serving idea
-            </li>
-            <li class="checklist-item">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M13 3L6 10L3 7" stroke="#00d84a" stroke-width="2" stroke-linecap="round" />
-              </svg>
-              Ingredients already in our library
-            </li>
-            <li class="checklist-item">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M13 3L6 10L3 7" stroke="#00d84a" stroke-width="2" stroke-linecap="round" />
-              </svg>
-              Equipment and realistic timings
-            </li>
-            <li class="checklist-item">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M13 3L6 10L3 7" stroke="#00d84a" stroke-width="2" stroke-linecap="round" />
-              </svg>
-              Enough detail to test the method
+          <ul class="side-list">
+            <li v-for="item in checklist" :key="item.label" :class="{ done: item.done }">
+              <span class="check" aria-hidden="true">✓</span>
+              {{ item.label }}
             </li>
           </ul>
 
-          <div class="info-note">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
-                fill="currentColor"
-              />
-            </svg>
-            No account is required. You'll see a confirmation as soon as your suggestion is
-            submitted.
-          </div>
+          <div v-if="submitError" class="error-message" role="alert">{{ submitError }}</div>
+          <div v-if="submitMessage" class="success-message" role="status">{{ submitMessage }}</div>
+
+          <button type="button" class="submit-button primary-button" :disabled="isSubmitting" @click="submitSuggestion">
+            {{ isSubmitting ? 'Submitting...' : 'Submit for review' }}
+          </button>
+
+          <p class="side-note">
+            No account needed. Please don't include personal information or copyrighted recipe
+            text.
+          </p>
         </div>
       </aside>
     </div>
