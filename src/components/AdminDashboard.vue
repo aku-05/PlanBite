@@ -99,10 +99,8 @@ const searchText = ref('')
 const loading = ref(true)
 const message = ref('')
 
-// numbers for the stat cards
+// number of pending suggestions (shown as a badge in the sidebar)
 const pendingCount = ref(0)
-const ratingCount = ref(0)
-const averageRating = ref<number | null>(null)
 
 // "new recipe" panel
 const panelOpen = ref(false)
@@ -351,19 +349,12 @@ const nutrition = computed(() => {
   }
 })
 
-async function loadStats() {
+async function loadPendingCount() {
   const pending = await supabase
     .from('recipe_suggestions')
     .select('*', { count: 'exact', head: true })
     .eq('status', 'pending')
   pendingCount.value = pending.count ?? 0
-
-  const ratings = await supabase.from('ratings').select('stars')
-  const stars: number[] = (ratings.data ?? []).map((row) => row.stars)
-  ratingCount.value = stars.length
-  averageRating.value = stars.length
-    ? Math.round((stars.reduce((sum, value) => sum + value, 0) / stars.length) * 10) / 10
-    : null
 }
 
 onMounted(() => {
@@ -371,7 +362,7 @@ onMounted(() => {
   loadMealTimes()
   loadEquipment()
   loadIngredients()
-  loadStats()
+  loadPendingCount()
 })
 
 // Recipes shown in the table, narrowed by the search box
@@ -814,28 +805,9 @@ async function deleteRecipe(recipe: AdminRecipe) {
           <div class="dash-heading">
             <div>
               <h1>Recipe management</h1>
-              <p class="dash-subtitle">Maintain the library and review community submissions.</p>
+              <p class="dash-subtitle">Add, update and delete the recipes in the library.</p>
             </div>
             <button type="button" class="primary-button" @click="startNew">Create new recipe</button>
-          </div>
-
-          <div class="stat-grid">
-            <div class="stat-card">
-              <strong>{{ recipes.length }}</strong>
-              <span>Total recipes</span>
-            </div>
-            <div class="stat-card">
-              <strong>{{ pendingCount }}</strong>
-              <span>Pending suggestions</span>
-            </div>
-            <div class="stat-card">
-              <strong>{{ ratingCount }}</strong>
-              <span>Ratings received</span>
-            </div>
-            <div class="stat-card">
-              <strong>{{ averageRating ?? '—' }}</strong>
-              <span>Average rating</span>
-            </div>
           </div>
 
           <p v-if="message" class="dash-message" role="alert">{{ message }}</p>
@@ -933,7 +905,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   <select v-model="chosenIngredientId" class="field ingredient-select" :disabled="!chosenCategory"
                     aria-label="Ingredient">
                     <option :value="null">{{ chosenCategory ? '2. Choose an ingredient...' : '2. Pick a category first'
-                      }}
+                    }}
                     </option>
                     <option v-for="item in ingredientsInCategory" :key="item.id" :value="item.id">{{ item.name }}
                     </option>
