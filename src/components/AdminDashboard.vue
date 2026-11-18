@@ -906,7 +906,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
                   <select v-model="chosenIngredientId" class="field ingredient-select" :disabled="!chosenCategory"
                     aria-label="Ingredient">
                     <option :value="null">{{ chosenCategory ? '2. Choose an ingredient...' : '2. Pick a category first'
-                    }}
+                      }}
                     </option>
                     <option v-for="item in ingredientsInCategory" :key="item.id" :value="item.id">{{ item.name }}
                     </option>
@@ -975,7 +975,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
           </div>
         </template>
         <AdminIngredients v-else-if="section === 'ingredients'" />
-       <AdminSuggestions v-else-if="section === 'suggestions'" @changed="loadStats(); loadRecipes()" />
+        <AdminSuggestions v-else-if="section === 'suggestions'" @changed="loadPendingCount(); loadRecipes()" />
         <!-- other sections: built in the next steps -->
         <template v-else>
 
