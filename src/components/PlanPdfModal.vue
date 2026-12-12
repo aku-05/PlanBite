@@ -239,7 +239,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
 
-        <p class="pdf-footnote">Nutrition values are estimates based on the servings shown.</p>
+        <p class="pdf-footnote">Nutrition values are estimates based on Health Canada's Canadian Nutrient File (2015) and the servings shown.</p>
       </div>
     </div>
   </Teleport>

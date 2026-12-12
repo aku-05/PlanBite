@@ -134,6 +134,15 @@
   gap: 16px;
 }
 
+.form-row-3 {
+  grid-template-columns: 1.4fr 1fr 0.6fr;
+}
+
+/* name | mealtime | servings | prep time */
+.form-row-4 {
+  grid-template-columns: 1.4fr 1fr 0.7fr 0.8fr;
+}
+
 .form-group {
   display: flex;
   flex-direction: column;

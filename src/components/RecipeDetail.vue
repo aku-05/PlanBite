@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
 import type { Recipe } from '@/components/RecipeCard.vue'
 import RatingBadge from '@/components/RatingBadge.vue'
+import { formatAmount } from '@/lib/format'
 import { getMyRating, saveMyRating, submitRating, type RatingStats } from '@/lib/ratings'
 
 interface Detail {
@@ -90,7 +91,7 @@ async function loadDetail() {
       .filter(Boolean),
     ingredients: row.recipe_ingredients.map((item) => ({
       name: nameOf(item.ingredients),
-      amount: item.unit === 'whole' ? `${item.quantity}` : `${item.quantity} ${item.unit}`,
+      amount: formatAmount(Number(item.quantity), item.unit ?? 'whole'),
     })),
     equipment: row.recipe_equipment.map((item) => nameOf(item.equipment)),
   }
@@ -159,7 +160,7 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
           <img :src="recipe.image || '/images/default-recipe.svg'" :alt="recipe.title" />
           <div class="photo-pills">
             <span v-if="matchPercent != null" class="match-pill">{{ matchPercent }}% match</span>
-            <span class="time-pill">{{ recipe.minutes }} min</span>
+            <span v-if="recipe.minutes" class="time-pill">{{ recipe.minutes }} min</span>
           </div>
         </div>
 
@@ -193,6 +194,10 @@ const isSelected = computed(() => props.selectedIds.includes(props.recipe.id))
                 <strong>{{ detail.fat != null ? detail.fat + 'g' : '—' }}</strong><span>Fat</span>
               </div>
             </div>
+            <p class="nutrition-note">
+              Per serving. Estimates based on Health Canada's Canadian Nutrient File.
+              <RouterLink to="/sources">Sources</RouterLink>
+            </p>
 
             <div class="detail-columns">
               <div>

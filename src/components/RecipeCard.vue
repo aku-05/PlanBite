@@ -43,7 +43,9 @@ function shortList(names: string[]) {
       </div>
       <h3 class="recipe-title">{{ recipe.title }}</h3>
       <p class="recipe-info">
-        {{ recipe.minutes }} min<span v-if="recipe.kcal"> · {{ recipe.kcal }} kcal</span>
+        <span v-if="recipe.minutes">{{ recipe.minutes }} min</span>
+        <span v-if="recipe.minutes && recipe.kcal"> · </span>
+        <span v-if="recipe.kcal">{{ recipe.kcal }} kcal</span>
       </p>
       <RatingBadge :stats="rating" />
       <p v-if="recipe.ingredientsTotal" class="recipe-info">

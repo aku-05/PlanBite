@@ -18,6 +18,8 @@ import NavBar from '@/components/NavBar.vue'
 import AdminPage from '@/components/AdminPage.vue'
 import SuggestRecipe from '@/components/SuggestRecipe.vue'
 import PlanMeals from '@/components/PlanMeals.vue'
+import SourcesPage from '@/components/SourcesPage.vue'
+import SiteFooter from '@/components/SiteFooter.vue'
 import { readJson, writeJson } from '@/lib/storage'
 
 const recipes = ref<Recipe[]>([])
@@ -65,6 +67,12 @@ const isAdminPage = computed(() => route.meta.admin === true)
 const isSuggestPage = computed(() => route.name === 'suggest-recipe')
 
 const isPlanPage = computed(() => route.name === 'plan')
+
+const isSourcesPage = computed(() => route.name === 'sources')
+
+function goToSources() {
+  router.push({ name: 'sources' })
+}
 
 // The router needs a moment to read the address on first load. Until then we show nothing,
 // otherwise the public site would flash before the admin page on /admin.
@@ -142,7 +150,7 @@ async function goToSection(section: 'search' | 'match' | 'suggest' | 'plan') {
     return
   }
 
-  if (isRecipePage.value || isPlanPage.value) {
+  if (isRecipePage.value || isPlanPage.value || isSourcesPage.value) {
     await router.push({ name: 'home' })
     await nextTick()
   }
@@ -451,11 +459,14 @@ function readNestedNames(value: unknown, relationName: string): string[] {
   <!-- public site: shown once the router has read the address (avoids a flash on /admin) -->
   <template v-else-if="routerReady">
     <NavBar :selected-count="selectedIds.length" :on-recipe-page="isRecipePage" :on-plan-page="isPlanPage"
-      :on-suggest-page="isSuggestPage" @home="goHome" @goto="goToSection" />
+      :on-suggest-page="isSuggestPage" :on-sources-page="isSourcesPage" @home="goHome" @goto="goToSection" />
 
     <!-- Suggest Recipe page -->
     <SuggestRecipe v-if="isSuggestPage" :ingredients="ingredientsCategories" :mealtimes="mealtimes"
       :equipment="equipmentOptions" />
+
+    <!-- Sources & credits page -->
+    <SourcesPage v-else-if="isSourcesPage" :recipes="allRecipes" />
 
     <!-- Plan meals page -->
     <PlanMeals v-else-if="isPlanPage" :recipes="allRecipes" :selected-ids="selectedIds"
@@ -513,6 +524,8 @@ function readNestedNames(value: unknown, relationName: string): string[] {
         </section>
       </div>
     </template>
+
+    <SiteFooter @sources="goToSources" />
   </template>
 </template>
 

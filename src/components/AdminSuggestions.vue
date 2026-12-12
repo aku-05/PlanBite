@@ -13,6 +13,14 @@ interface Suggestion {
   submitted: string
 }
 
+// one ingredient line of a suggestion
+interface DetailIngredient {
+  id: number
+  name: string
+  quantity: number | null
+  unit: string | null
+}
+
 // everything about one suggestion (shown in the panel)
 interface Detail {
   id: number
@@ -20,12 +28,15 @@ interface Detail {
   description: string | null
   instructions: string | null
   servings: number | null
+  prepMinutes: number | null
   mealTimeId: number | null
   mealTime: string
   missingIngredients: string | null
   status: string
   submitted: string
   image: string | null
+  ingredients: DetailIngredient[]
+  equipment: { id: number; name: string }[]
 }
 
 // shown when a suggestion has no photo (same picture as the recipe library)
@@ -37,6 +48,7 @@ const loading = ref(false)
 const searchText = ref('')
 const message = ref('') // problems
 const success = ref('') // good news after approve / disapprove
+const approvedRecipeId = ref<number | null>(null) // the recipe just created, for the "Edit recipe" button
 
 // numbers for the stat cards (loaded right away, without the list)
 const totalCount = ref(0)
@@ -181,16 +193,32 @@ async function openView(id: number) {
   message.value = ''
   success.value = ''
 
-  const { data, error } = await supabase
-    .from('recipe_suggestions')
-    .select(
-      'id, name, description, instructions, servings, meal_time_id, missing_ingredients, status, submitted_at, image_url, meal_times(name)',
-    )
-    .eq('id', id)
-    .single()
+  approvedRecipeId.value = null
 
-  if (error || !data) {
-    message.value = 'Could not open the suggestion: ' + (error?.message ?? 'not found')
+  // the suggestion, its ingredient lines and its equipment, loaded together
+  const [suggestion, ingredientRows, equipmentRows] = await Promise.all([
+    supabase
+      .from('recipe_suggestions')
+      .select(
+        'id, name, description, instructions, servings, prep_minutes, meal_time_id, missing_ingredients, status, submitted_at, image_url, meal_times(name)',
+      )
+      .eq('id', id)
+      .single(),
+    supabase
+      .from('suggestion_ingredients')
+      .select('ingredient_id, quantity, unit, ingredients(name)')
+      .eq('suggestion_id', id),
+    supabase
+      .from('suggestion_equipment')
+      .select('equipment_id, equipment(name)')
+      .eq('suggestion_id', id),
+  ])
+
+  const { data, error } = suggestion
+  const listError = ingredientRows.error ?? equipmentRows.error
+  if (error || !data || listError) {
+    message.value =
+      'Could not open the suggestion: ' + (error?.message ?? listError?.message ?? 'not found')
     return
   }
 
@@ -200,12 +228,24 @@ async function openView(id: number) {
     description: data.description,
     instructions: data.instructions,
     servings: data.servings,
+    prepMinutes: data.prep_minutes,
     mealTimeId: data.meal_time_id,
     mealTime: nameOf(data.meal_times) || '—',
     missingIngredients: data.missing_ingredients,
     status: data.status ?? '',
     submitted: formatTime(data.submitted_at),
     image: data.image_url,
+    ingredients: (ingredientRows.data ?? [])
+      .map((row) => ({
+        id: row.ingredient_id,
+        name: nameOf(row.ingredients) || 'Unknown ingredient',
+        quantity: row.quantity,
+        unit: row.unit,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    equipment: (equipmentRows.data ?? [])
+      .map((row) => ({ id: row.equipment_id, name: nameOf(row.equipment) || 'Unknown equipment' }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
   }
   panelOpen.value = true
   markViewed(id)
@@ -241,6 +281,7 @@ async function approve() {
       description: item.description,
       instructions: item.instructions,
       servings: item.servings,
+      prep_minutes: item.prepMinutes,
       meal_time_id: item.mealTimeId,
       image_url: item.image,
     })
@@ -253,6 +294,16 @@ async function approve() {
     return
   }
 
+  // copy the suggested ingredients and equipment to the new recipe
+  // (the database then works out the nutrition from the ingredients)
+  const copyError = await copyLists(created.id, item)
+  if (copyError) {
+    await removeRecipe(created.id)
+    busy.value = false
+    message.value = 'Could not copy the ingredients and equipment: ' + copyError
+    return
+  }
+
   // the recipe exists, so the suggestion can leave the suggestions table
   const { data: removed, error: removeError } = await supabase
     .from('recipe_suggestions')
@@ -262,7 +313,7 @@ async function approve() {
 
   if (removeError || !removed?.length) {
     // undo, so the same recipe is not added twice
-    await supabase.from('recipes').delete().eq('id', created.id)
+    await removeRecipe(created.id)
     busy.value = false
     message.value =
       'Could not move the suggestion: ' +
@@ -273,8 +324,46 @@ async function approve() {
   busy.value = false
   closePanel()
   suggestions.value = suggestions.value.filter((row) => row.id !== item.id)
-  success.value = `"${item.name}" was approved and moved to the recipes. Open it in the Recipes tab to add its ingredients and equipment.`
+  success.value = `"${item.name}" was approved and added to the recipes with its ingredients and equipment.`
+  approvedRecipeId.value = created.id
   await refreshAll()
+}
+
+// Copy a suggestion's ingredient lines and equipment to a recipe. Gives an error message, or '' when it worked.
+async function copyLists(recipeId: number, item: Detail): Promise<string> {
+  if (item.ingredients.length) {
+    const { error } = await supabase.from('recipe_ingredients').insert(
+      item.ingredients.map((line) => ({
+        recipe_id: recipeId,
+        ingredient_id: line.id,
+        quantity: line.quantity,
+        unit: line.unit,
+      })),
+    )
+    if (error) return error.message
+  }
+
+  if (item.equipment.length) {
+    const { error } = await supabase
+      .from('recipe_equipment')
+      .insert(item.equipment.map((tool) => ({ recipe_id: recipeId, equipment_id: tool.id })))
+    if (error) return error.message
+  }
+
+  return ''
+}
+
+// Undo a half-finished approval: remove the recipe and anything already copied to it
+async function removeRecipe(recipeId: number) {
+  await supabase.from('recipe_ingredients').delete().eq('recipe_id', recipeId)
+  await supabase.from('recipe_equipment').delete().eq('recipe_id', recipeId)
+  await supabase.from('recipes').delete().eq('id', recipeId)
+}
+
+// "200 g", "2 whole", or '' when nothing was entered
+function amountText(line: DetailIngredient): string {
+  if (line.quantity === null) return ''
+  return [line.quantity, line.unit].filter(Boolean).join(' ')
 }
 
 // DISAPPROVE: delete the suggestion and its photo
@@ -285,6 +374,7 @@ async function disapprove() {
 
   message.value = ''
   success.value = ''
+  approvedRecipeId.value = null
   busy.value = true
 
   const { data: removed, error } = await supabase
@@ -335,7 +425,13 @@ async function disapprove() {
   </div>
 
   <p v-if="message" class="dash-message" role="alert">{{ message }}</p>
-  <p v-if="success" class="dash-success" role="status">{{ success }}</p>
+  <p v-if="success" class="dash-success" role="status">
+    {{ success }}
+    <router-link v-if="approvedRecipeId" class="success-action"
+      :to="{ name: 'admin-recipe-edit', params: { id: approvedRecipeId } }">
+      Edit recipe →
+    </router-link>
+  </p>
 
   <div class="work-grid" :class="{ 'with-panel': panelOpen }">
     <!-- suggestion library -->
@@ -432,6 +528,10 @@ async function disapprove() {
           <p class="field-label">Servings</p>
           <p class="detail-value">{{ viewing.servings ?? '—' }}</p>
         </div>
+        <div>
+          <p class="field-label">Prep time</p>
+          <p class="detail-value">{{ viewing.prepMinutes ? `${viewing.prepMinutes} min` : '—' }}</p>
+        </div>
       </div>
 
       <p class="field-label">Method</p>
@@ -440,11 +540,30 @@ async function disapprove() {
       </ol>
       <p v-else class="detail-value">—</p>
 
-      <p class="field-label">Missing ingredients</p>
-      <p class="detail-value">{{ viewing.missingIngredients || '—' }}</p>
+      <p class="field-label">Ingredients</p>
+      <ul v-if="viewing.ingredients.length" class="detail-list">
+        <li v-for="line in viewing.ingredients" :key="line.id">
+          <span>{{ line.name }}</span>
+          <span class="detail-amount">{{ amountText(line) }}</span>
+        </li>
+      </ul>
+      <p v-else class="detail-value">—</p>
+
+      <p class="field-label">Equipment</p>
+      <p class="detail-value">{{ viewing.equipment.map((tool) => tool.name).join(', ') || '—' }}</p>
+
+      <template v-if="viewing.missingIngredients">
+        <p class="field-label">Missing ingredients</p>
+        <p class="detail-value">{{ viewing.missingIngredients }}</p>
+      </template>
 
       <p class="field-label">Submitted</p>
       <p class="detail-value">{{ viewing.submitted }}</p>
+
+      <p v-if="viewing.status === 'pending'" class="detail-hint">
+        Approving adds the recipe with these ingredients and equipment. You can change anything
+        afterwards in the Recipes tab.
+      </p>
 
       <div class="edit-actions">
         <button type="button" class="cancel-button" @click="closePanel">Close</button>
@@ -497,8 +616,40 @@ async function disapprove() {
 
 .detail-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 10px;
+}
+
+.detail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.detail-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.detail-amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.detail-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.success-action {
+  margin-left: 10px;
+  font-weight: 800;
+  color: inherit;
 }
 
 .detail-steps {

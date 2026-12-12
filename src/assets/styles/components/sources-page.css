@@ -1,0 +1,99 @@
+.sources-page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+
+.sources-title {
+  margin: 0 0 6px;
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.sources-subtitle {
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.sources-card {
+  margin-bottom: 20px;
+  padding: 20px 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 1px 2px rgba(20, 35, 27, 0.04);
+}
+
+.sources-card h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.sources-card p {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.logo-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.logo-image {
+  width: 72px;
+  height: auto;
+  flex-shrink: 0;
+}
+
+.photo-list,
+.reference-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-item {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 14px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.photo-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.photo-item strong {
+  font-size: 14px;
+}
+
+.reference-list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* APA hanging indent */
+.citation {
+  padding-left: 2em;
+  text-indent: -2em;
+  word-break: break-word;
+}
+
+.citation a {
+  color: var(--color-primary-dark);
+}
+
+
+.sources-note {
+  font-size: 12px !important;
+  color: var(--color-muted);
+}

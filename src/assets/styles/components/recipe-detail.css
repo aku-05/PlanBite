@@ -462,3 +462,15 @@
 .title-rating {
   margin: 0 0 10px;
 }
+
+/* "Per serving. Estimates based on..." under the nutrition boxes */
+.nutrition-note {
+  margin: -8px 0 16px;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.nutrition-note a {
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}

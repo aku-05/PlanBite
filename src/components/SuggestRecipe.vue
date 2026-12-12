@@ -28,6 +28,17 @@ const isDuplicateRecipeName = ref(false)
 const isCheckingRecipeName = ref(false)
 const duplicateCheckTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 
+// How many people the recipe serves (the ingredient quantities are for this many)
+const MIN_SERVINGS = 1
+const MAX_SERVINGS = 20
+const DEFAULT_SERVINGS = 2
+const servings = ref<number | null>(DEFAULT_SERVINGS)
+
+// How long the recipe takes, in minutes (saved with the suggestion, copied to the recipe on approval)
+const MIN_PREP_MINUTES = 1
+const MAX_PREP_MINUTES = 600
+const prepMinutes = ref<number | null>(null)
+
 // Common units for cooking (must match the unit check constraint in the database)
 const COMMON_UNITS = ['g', 'ml', 'cup', 'tbsp', 'tsp', 'whole']
 
@@ -171,7 +182,7 @@ function clearImage() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
-// Upload the photo as base64 and return data URL
+// Upload the photo to Supabase Storage and return its public URL
 async function uploadImage(file: File, recipeName: string): Promise<string | null> {
   const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
   const slug =
@@ -192,34 +203,7 @@ async function uploadImage(file: File, recipeName: string): Promise<string | nul
   }
 
   const publicUrl = supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
-  console.log('Image uploaded successfully:', publicUrl)
   return publicUrl
-}
-
-// Upload default image to Supabase Storage and return public URL
-async function uploadDefaultImage(): Promise<string | null> {
-  try {
-    const response = await fetch(defaultImage)
-    const blob = await response.blob()
-    const file = new File([blob], 'defaultImage.png', { type: 'image/png' })
-
-    const path = `default-recipe-${Date.now()}.png`
-    const { error } = await supabase.storage
-      .from('recipe-images')
-      .upload(path, file, { contentType: 'image/png' })
-
-    if (error) {
-      console.error('Default image upload error:', error)
-      return null
-    }
-
-    const publicUrl = supabase.storage.from('recipe-images').getPublicUrl(path).data.publicUrl
-    console.log('Default image uploaded:', publicUrl)
-    return publicUrl
-  } catch (err) {
-    console.error('Error uploading default image:', err)
-    return null
-  }
 }
 
 // Check if recipe name already exists in database
@@ -271,6 +255,13 @@ function getValidationErrors(): string[] {
   if (!recipeName.value.trim()) errors.push('Recipe name')
   if (isDuplicateRecipeName.value) errors.push('A recipe with this name already exists')
   if (selectedMealtime.value === null) errors.push('Mealtime')
+  if (!description.value.trim()) errors.push('Description')
+  if (!isValidServings(servings.value)) {
+    errors.push(`Servings (a whole number from ${MIN_SERVINGS} to ${MAX_SERVINGS})`)
+  }
+  if (!isValidPrepMinutes(prepMinutes.value)) {
+    errors.push(`Prep time (whole minutes from ${MIN_PREP_MINUTES} to ${MAX_PREP_MINUTES})`)
+  }
   if (selectedIngredients.value.length === 0) errors.push('At least one ingredient')
   // Check that all ingredients have quantity and unit
   if (selectedIngredients.value.some((ing) => ing.quantity <= 0 || !ing.unit.trim())) {
@@ -282,9 +273,34 @@ function getValidationErrors(): string[] {
   return errors
 }
 
+function isValidPrepMinutes(value: number | null): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_PREP_MINUTES &&
+    value <= MAX_PREP_MINUTES
+  )
+}
+
+function isValidServings(value: number | null): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_SERVINGS &&
+    value <= MAX_SERVINGS
+  )
+}
+
 // Individual field validation checks
 const hasRecipeNameError = computed(() => {
   return submitError.value.length > 0 && !recipeName.value.trim()
+})
+
+const hasServingsError = computed(() => {
+  return submitError.value.length > 0 && !isValidServings(servings.value)
+})
+const hasPrepMinutesError = computed(() => {
+  return submitError.value.length > 0 && !isValidPrepMinutes(prepMinutes.value)
 })
 
 const hasMealtimeError = computed(() => {
@@ -307,6 +323,7 @@ const hasDescriptionError = computed(() => {
 const checklist = computed(() => [
   { label: 'Recipe name', done: recipeName.value.trim().length > 0 && !isDuplicateRecipeName.value },
   { label: 'Mealtime', done: selectedMealtime.value !== null },
+  { label: 'Prep time', done: isValidPrepMinutes(prepMinutes.value) },
   { label: 'Description', done: description.value.trim().length > 0 },
   { label: 'Ingredients', done: selectedIngredients.value.length > 0 },
   { label: 'Equipment', done: selectedEquipment.value.length > 0 },
@@ -327,19 +344,12 @@ async function submitSuggestion() {
   submitMessage.value = ''
 
   try {
-    // Upload image first if one is selected
+    // Upload the photo first, if one was chosen.
+    // No photo: save null, and the site shows its default picture.
     let imageUrl: string | null = null
     if (imageFile.value) {
       imageUrl = await uploadImage(imageFile.value, recipeName.value.trim())
       if (!imageUrl) {
-        isSubmitting.value = false
-        return
-      }
-    } else {
-      // Upload default image if no image was provided
-      imageUrl = await uploadDefaultImage()
-      if (!imageUrl) {
-        submitError.value = 'Could not upload default image'
         isSubmitting.value = false
         return
       }
@@ -353,12 +363,12 @@ async function submitSuggestion() {
     }))
 
     // Call the submit_suggestion stored procedure
-    console.log('Submitting with imageUrl:', imageUrl)
-    const { data, error } = await supabase.rpc('submit_suggestion', {
+    const { error } = await supabase.rpc('submit_suggestion', {
       p_name: recipeName.value.trim(),
       p_description: description.value.trim(),
       p_instructions: stepsToText(),
-      p_servings: 1,
+      p_servings: servings.value,
+      p_prep_minutes: prepMinutes.value,
       p_meal_time_id: selectedMealtime.value,
       p_missing: '',
       p_ingredients: ingredientsData,
@@ -373,11 +383,12 @@ async function submitSuggestion() {
       return
     }
 
-    console.log('Suggestion submitted successfully:', data)
     submitMessage.value =
       'Recipe suggestion submitted successfully! Thank you for your contribution.'
     recipeName.value = ''
     selectedMealtime.value = null
+    servings.value = DEFAULT_SERVINGS
+    prepMinutes.value = null
     selectedIngredients.value = []
     selectedEquipment.value = []
     description.value = ''
@@ -414,7 +425,7 @@ async function submitSuggestion() {
           <h2 class="step-title"><span class="step-badge">1</span> The basics</h2>
           <p class="step-hint">A clear name and a short description help us test your idea.</p>
 
-          <div class="form-row">
+          <div class="form-row form-row-4">
             <div class="form-group" :class="{ 'has-error': hasRecipeNameError }">
               <label for="recipe-name">Recipe name <span class="required-star">*</span></label>
               <input id="recipe-name" v-model="recipeName" type="text" placeholder="e.g. Smoky chickpea stew"
@@ -434,12 +445,24 @@ async function submitSuggestion() {
                 </option>
               </select>
             </div>
+
+            <div class="form-group" :class="{ 'has-error': hasServingsError }">
+              <label for="servings">Servings <span class="required-star">*</span></label>
+              <input id="servings" v-model.number="servings" type="number" :min="MIN_SERVINGS" :max="MAX_SERVINGS"
+                step="1" inputmode="numeric" class="form-input" />
+            </div>
+
+            <div class="form-group" :class="{ 'has-error': hasPrepMinutesError }">
+              <label for="prep-minutes">Prep time (min) <span class="required-star">*</span></label>
+              <input id="prep-minutes" v-model.number="prepMinutes" type="number" :min="MIN_PREP_MINUTES"
+                :max="MAX_PREP_MINUTES" step="1" inputmode="numeric" placeholder="e.g. 20" class="form-input" />
+            </div>
           </div>
 
           <div class="form-group" :class="{ 'has-error': hasDescriptionError }">
             <label for="description">Description <span class="required-star">*</span></label>
             <textarea id="description" v-model="description"
-              placeholder="What makes the recipe special? Mention servings and any substitutions."
+              placeholder="What makes the recipe special? Mention any substitutions."
               class="form-textarea"></textarea>
           </div>
         </section>
@@ -454,6 +477,7 @@ async function submitSuggestion() {
           </h2>
           <p class="step-hint">
             Pick from our library so PlanBite can match your recipe with what people have at home.
+            Enter the quantities for the number of servings above.
           </p>
 
           <input v-model="ingredientSearch" type="text" placeholder="Search ingredient..." class="form-input" />

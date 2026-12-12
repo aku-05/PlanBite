@@ -457,3 +457,8 @@
     align-self: center;
   }
 }
+
+.plan-note a {
+  color: var(--color-primary-dark);
+  font-weight: 700;
+}

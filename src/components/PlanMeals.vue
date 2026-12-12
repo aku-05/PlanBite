@@ -324,7 +324,8 @@ const extras = computed(() => [
             No nutrition saved for: {{recipesWithoutData.map((recipe) => recipe.title).join(', ')}}.
           </p>
           <p class="plan-note">
-            Macro percentages are the share of calories. Estimates are based on the servings you choose.
+            Macro percentages are the share of calories. All values are estimates based on Health Canada's
+            Canadian Nutrient File and the servings you choose. <RouterLink to="/sources">Sources</RouterLink>
           </p>
         </template>
       </section>

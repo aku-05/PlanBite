@@ -45,8 +45,7 @@ const navItems = [
   { id: 'overview', label: 'Overview', to: 'admin-overview' },
   { id: 'recipes', label: 'Recipes', to: 'admin-recipes' },
   { id: 'suggestions', label: 'Suggestions', to: 'admin-suggestions' },
-  { id: 'ingredients', label: 'Recipe data', to: 'admin-recipe-data' },
-  { id: 'settings', label: 'Settings', to: 'admin-settings' },
+  { id: 'recipe-data', label: 'Recipe data', to: 'admin-recipe-data' },
 ]
 
 // The address decides which section is shown. Creating / editing a recipe is part of 'recipes'.
@@ -59,9 +58,7 @@ const section = computed(() => {
     case 'admin-suggestions':
       return 'suggestions'
     case 'admin-recipe-data':
-      return 'ingredients'
-    case 'admin-settings':
-      return 'settings'
+      return 'recipe-data'
     default:
       return 'overview'
   }
@@ -775,7 +772,7 @@ async function deleteRecipe(recipe: AdminRecipe) {
       </div>
 
       <nav class="dash-tabs" aria-label="Admin tabs">
-        <router-link v-for="item in navItems.slice(0, 3)" :key="item.id" :to="{ name: item.to }"
+        <router-link v-for="item in navItems" :key="item.id" :to="{ name: item.to }"
           :class="{ active: section === item.id }">
           {{ item.label }}
         </router-link>
@@ -974,15 +971,8 @@ async function deleteRecipe(recipe: AdminRecipe) {
             </section>
           </div>
         </template>
-        <AdminIngredients v-else-if="section === 'ingredients'" />
+        <AdminIngredients v-else-if="section === 'recipe-data'" />
         <AdminSuggestions v-else-if="section === 'suggestions'" @changed="loadPendingCount(); loadRecipes()" />
-        <!-- other sections: built in the next steps -->
-        <template v-else>
-
-          <h1>Coming soon</h1>
-          <p class="dash-subtitle">This section is not built yet.</p>
-
-        </template>
       </main>
     </div>
   </div>
